@@ -10,10 +10,11 @@ import sqlite3
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from ..envelope_curve import wire_breakpoints
+
 # Re-exported (redundant aliases): the geometry helpers lived in the original
 # push.py, and the package __init__ + domain submodules still import them from
 # here — part of the preserved public surface of the push.py split.
-from ..envelope_curve import wire_breakpoints
 from ..geometry import (
     _meter_at_bar as _meter_at_bar,
     _position_bar_to_beats as _position_bar_to_beats,

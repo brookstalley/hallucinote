@@ -1,7 +1,7 @@
 """Hallucinote Remote Script — installed into Ableton Live's Remote Scripts
 folder by the ``ableton-mcp-install`` skill.
 
-Ableton Live's Python embedding (Python 3.7 in Live 11, 3.11 in Live 12)
+Ableton Live's Python embedding (Python 3.11 in Live 12, the supported Live)
 imports this package as a Control Surface when the user selects "Hallucinote"
 in Preferences → Link, Tempo & MIDI → Control Surface. ``create_instance``
 is the conventional entry point Live looks for.

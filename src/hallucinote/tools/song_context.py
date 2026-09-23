@@ -104,6 +104,17 @@ def _related_by_tags(conn: Any, seed_rows: list[Any], *, limit: int) -> list[Any
     return [r for r in rows if r["path"] not in seed_paths][:limit]
 
 
+def _opened_song(conn: Any, song_dir: Path) -> Any:
+    """The song this DB belongs to: the one named for its directory
+    (``songs/<slug>/``), else the DB's only song. None when neither settles
+    it — a track name is then ambiguous across the DB's songs."""
+    song = Q.get_song_by_name(conn, song_dir.name)
+    if song is not None:
+        return song
+    songs = Q.list_songs(conn)
+    return songs[0] if len(songs) == 1 else None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -193,9 +204,15 @@ def main(argv: list[str] | None = None) -> int:
             print(f"warning: corpus reindex skipped: {exc}", file=sys.stderr)
         track_id = args.track_id
         if args.track and not track_id:
-            row = conn.execute(
-                "SELECT id FROM tracks WHERE name = ?", (args.track,)
-            ).fetchone()
+            song = _opened_song(conn, song_dir)
+            if song is None:
+                print(
+                    "cannot tell which song this DB is for, so --track cannot "
+                    "be resolved; pass --track-id instead",
+                    file=sys.stderr,
+                )
+                return 1
+            row = Q.get_track_by_name(conn, song_id=song["id"], name=args.track)
             if not row:
                 print(f"track not found: {args.track!r}", file=sys.stderr)
                 return 1

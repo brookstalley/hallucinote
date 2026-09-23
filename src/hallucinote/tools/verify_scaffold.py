@@ -59,10 +59,7 @@ SKIPPED = "skipped"
 # `>= 5` for the same reason: authoring adds tracks, it never removes the floor.
 MIN_TRACKS = 5
 
-_STATE_EVENT_SQL = (
-    "SELECT COUNT(*) AS n FROM events "
-    "WHERE kind NOT IN ('request_created', 'request_closed')"
-)
+_REQUEST_BOOKKEEPING_KINDS = ("request_created", "request_closed")
 
 
 @dataclass(frozen=True)
@@ -223,7 +220,9 @@ def verify_scaffold(
                     Q.get_time_signature_map(conn, song_id), expect_signature
                 )
             )
-            events_first = conn.execute(_STATE_EVENT_SQL).fetchone()["n"]
+            events_first = Q.count_events(
+                conn, exclude_kinds=_REQUEST_BOOKKEEPING_KINDS,
+            )
         finally:
             conn.close()
 
@@ -290,7 +289,7 @@ def _check_signature(sig_map, expected: tuple[int, int] | None) -> Check:
 
 def _check_converger(module, db_path: Path, song_id: str, events_first: int) -> Check:
     """The load-bearing promise: a re-run over an existing DB is a no-op."""
-    from hallucinote.db import init_db
+    from hallucinote.db import init_db, queries as Q
 
     with contextlib.redirect_stdout(sys.stderr):
         try:
@@ -310,7 +309,9 @@ def _check_converger(module, db_path: Path, song_id: str, events_first: int) -> 
         )
     conn = init_db(db_path)
     try:
-        events_after = conn.execute(_STATE_EVENT_SQL).fetchone()["n"]
+        events_after = Q.count_events(
+            conn, exclude_kinds=_REQUEST_BOOKKEEPING_KINDS,
+        )
     finally:
         conn.close()
     if events_after != events_first:

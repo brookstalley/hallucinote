@@ -303,7 +303,7 @@ def _resolve_song_id(conn: sqlite3.Connection, song_id: str | None) -> str:
         if Q.get_song(conn, song_id) is None:
             raise ValueError(f"no song with id {song_id!r} in this DB")
         return song_id
-    ids = [str(r["id"]) for r in conn.execute("SELECT id FROM songs ORDER BY id").fetchall()]
+    ids = sorted(str(r["id"]) for r in Q.list_songs(conn))
     if len(ids) != 1:
         raise ValueError(
             f"song_id is required when the DB holds {len(ids)} songs (found {ids}); "

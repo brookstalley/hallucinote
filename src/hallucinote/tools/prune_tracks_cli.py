@@ -55,7 +55,7 @@ def _resolve_song_id(conn: sqlite3.Connection, song: str | None) -> str:
         if row is None:
             raise LookupError(f"no song named {song!r} in this DB")
         return row["id"]
-    rows = conn.execute("SELECT id, name FROM songs ORDER BY name").fetchall()
+    rows = Q.list_songs(conn)
     if not rows:
         raise LookupError("this DB holds no songs")
     if len(rows) > 1:

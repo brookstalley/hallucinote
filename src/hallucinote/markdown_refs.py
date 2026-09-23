@@ -548,9 +548,7 @@ def reindex_corpus(
     # on-disk set: it must not be tombstoned as if it had vanished.
     on_disk_paths = {doc.relpath for doc in docs} | set(skipped)
 
-    existing_rows = conn.execute(
-        "SELECT path, content_hash, tombstoned_at FROM markdown_refs"
-    ).fetchall()
+    existing_rows = Q.get_markdown_ref_hashes(conn)
     existing_by_path: dict[str, tuple[str, str | None]] = {
         r["path"]: (r["content_hash"], r["tombstoned_at"])
         for r in existing_rows
@@ -628,10 +626,7 @@ def _resolve_track_id(
     """
     if not song_id or not track_name:
         return None
-    row = conn.execute(
-        "SELECT id FROM tracks WHERE song_id = ? AND name = ?",
-        (song_id, track_name),
-    ).fetchone()
+    row = Q.get_track_by_name(conn, song_id=song_id, name=track_name)
     return row["id"] if row else None
 
 

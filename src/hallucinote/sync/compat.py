@@ -900,16 +900,7 @@ def _collect_sample_entries(
     row does not say what it plays), and the clips phase already refuses it by
     name; there is no path here to check the existence of.
     """
-    rows = conn.execute(
-        """SELECT c.slot AS slot, c.name AS clip_name,
-                  c.audio_file AS audio_file, t.name AS track_name
-             FROM clips c
-             JOIN tracks t ON t.id = c.track_id
-            WHERE t.song_id = ?
-              AND c.audio_file IS NOT NULL AND TRIM(c.audio_file) != ''
-            ORDER BY t.track_index, c.slot""",
-        (song_id,),
-    ).fetchall()
+    rows = Q.get_clip_audio_refs_for_song(conn, song_id)
     entries: list[SampleEntry] = []
     for row in rows:
         ref = str(row["audio_file"])
@@ -979,7 +970,7 @@ def check_song(
     # which a legacy DB lacks. Same rationale as push_cli/_open_db.
     conn = init_db(db_path)
     try:
-        songs = conn.execute("SELECT id, name, title FROM songs").fetchall()
+        songs = Q.list_songs(conn)
         if len(songs) != 1:
             raise ValueError(
                 f"compat check: DB at {db_path} has {len(songs)} song rows; "
@@ -1627,16 +1618,16 @@ def _collect_preset_query_specs(
     ``preset_query`` only get probed once. Structurally invalid queries
     (per :func:`classify_preset_query`) are skipped — they'll surface as
     ``preset_query_invalid`` in the report whether the probe ran or not.
-    The flat ``SELECT`` is safe because compat operates per-song DBs
+    The DB-wide read is safe because compat operates per-song DBs
     (``check_song`` enforces a single-song invariant on the surrounding
     walk).
     """
-    rows = conn.execute(
-        "SELECT preset_query FROM devices WHERE preset_query IS NOT NULL"
-    ).fetchall()
+    rows = Q.get_device_content_refs(conn)
     seen: dict[_DryRunKey, dict] = {}
     for row in rows:
         raw = row["preset_query"]
+        if raw is None:
+            continue
         if classify_preset_query(raw) is not None:
             continue
         try:
@@ -1722,10 +1713,7 @@ def _song_references_packs(conn: sqlite3.Connection) -> bool:
     list against, so issuing the browser call would spend a round trip to
     learn nothing.
     """
-    rows = conn.execute(
-        "SELECT preset_query, browser_path_json FROM devices "
-        "WHERE preset_query IS NOT NULL OR browser_path_json IS NOT NULL"
-    ).fetchall()
+    rows = Q.get_device_content_refs(conn)
     return any(
         (_content_origin(row) or (None,))[0] == _PACK_ROOT for row in rows
     )

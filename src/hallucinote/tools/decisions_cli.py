@@ -75,9 +75,7 @@ def _resolve_song_id(conn: Any, slug: str | None) -> str | None:
     if slug:
         row = Q.get_song_by_name(conn, slug)
         return row["id"] if row else None
-    row = conn.execute(
-        "SELECT id FROM songs ORDER BY created_at LIMIT 1",
-    ).fetchone()
+    row = Q.get_earliest_song(conn)
     return row["id"] if row else None
 
 

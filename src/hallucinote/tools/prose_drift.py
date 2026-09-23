@@ -250,32 +250,12 @@ def snapshot_device_names(snapshot: dict) -> set[str]:
     return names
 
 
-def song_devices(conn: sqlite3.Connection, song_id: str) -> list[sqlite3.Row]:
-    """Every device row in the song: tracks, returns, the master, and every
-    chain nested inside a rack, to any depth."""
-    return conn.execute(
-        """
-        WITH RECURSIVE song_chains(id) AS (
-            SELECT dc.id FROM device_chains dc
-             WHERE dc.parent_track_id IN (SELECT id FROM tracks WHERE song_id = :song)
-                OR dc.parent_return_id IN (SELECT id FROM returns WHERE song_id = :song)
-            UNION ALL
-            SELECT dc.id FROM device_chains dc
-              JOIN devices d ON d.id = dc.parent_rack_device_id
-              JOIN song_chains sc ON sc.id = d.chain_id
-        )
-        SELECT d.* FROM devices d JOIN song_chains sc ON sc.id = d.chain_id
-        """,
-        {"song": song_id},
-    ).fetchall()
-
-
 def built_devices(
     conn: sqlite3.Connection, song_id: str, snapshot: dict | None,
 ) -> set[str]:
     """Device names the song actually builds: the snapshot's plus the DB's."""
     names = snapshot_device_names(snapshot) if snapshot else set()
-    for row in song_devices(conn, song_id):
+    for row in Q.get_devices_for_song(conn, song_id):
         for key in ("kind", "class_name"):
             if row[key]:
                 names.add(row[key])
@@ -315,7 +295,7 @@ def built_display_names(
         master = _snapshot_master(snapshot)
         if master is not None:
             walk(master.get("devices"))
-    for row in song_devices(conn, song_id):
+    for row in Q.get_devices_for_song(conn, song_id):
         if row["display_name"]:
             names.add(row["display_name"])
     return names
@@ -578,7 +558,7 @@ def detect_prose_drift(
     built = built_devices(conn, song_id, snapshot)
     display_names = built_display_names(conn, song_id, snapshot)
     automated: set[str] = set()
-    for row in song_devices(conn, song_id):
+    for row in Q.get_devices_for_song(conn, song_id):
         if Q.get_envelopes_for_device(conn, row["id"]):
             automated.add(row["kind"])
             if row["class_name"]:

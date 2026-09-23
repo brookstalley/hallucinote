@@ -224,7 +224,23 @@ def test_content_drift_outside_the_handshake_needs_re_vendor(tmp_path):
     [cand] = report["remote_script"]["candidates"]
     assert cand["matches_server"] is True
     assert cand["content_matches"] is False
+    assert cand["live_side_drift"] == ["client.py"]
     assert report["action"] == S.ACTION_RE_VENDOR
+
+
+def test_drift_confined_to_server_side_does_not_ask_for_a_re_vendor(tmp_path):
+    """`server_side/` is vendored but only imported in Live, never run there, so
+    an edit confined to it is not something a re-vendor and a Live restart
+    would change — asking for one sends the user through a pointless restart."""
+    version, root = _server_pkg()
+    lib = _vendored_library(tmp_path)
+    side = P.remote_script_install_dir(lib) / "hallucinote_mcp" / "server_side" / "analysis.py"
+    side.write_text(side.read_text(encoding="utf-8") + "\n# drift\n", encoding="utf-8")
+    report = _report(server_version=version, server_root=root, user_libraries=[lib])
+    [cand] = report["remote_script"]["candidates"]
+    assert cand["content_matches"] is True
+    assert cand["live_side_drift"] == []
+    assert report["action"] == S.ACTION_IN_SYNC
 
 
 def test_unreadable_vendored_version_counts_as_mismatch(tmp_path):

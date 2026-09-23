@@ -33,6 +33,9 @@ import sys
 from .. import install_paths as P, stale_server_process_hint
 
 ACTION_IN_SYNC = "in-sync"
+# Vendored into Live but only imported there, never executed: drift here is
+# not something a re-vendor + Live restart changes (install_paths docstrings).
+_IMPORT_ONLY = "server_side/"
 ACTION_RE_VENDOR = "re-vendor"
 # The RUNNING server's code no longer matches its own on-disk source (the
 # checkout was switched or pulled after it started). A re-vendor from that
@@ -98,11 +101,20 @@ def _remote_script_block(
         # The handshake covers only the wire-shape files. The rest of the
         # vendored tree (analyzer/, resources/, client.py) can differ while the
         # versions agree, and then Live runs code the server does not ship.
-        content_matches = (
+        # `server_side/` is vendored but only IMPORTED in Live, never run there,
+        # so a drift confined to it is not one a re-vendor and a Live restart
+        # would change: it does not count.
+        content_matches: bool | None = (
             content_fp == source_fp
             if (content_fp is not None and source_fp is not None)
             else None
         )
+        live_drift: list[str] = []
+        if content_matches is False and server_root is not None:
+            diff = P.vendored_content_diff(server_root, vendored_pkg)
+            if diff is not None:
+                live_drift = [rel for rel in diff if not rel.startswith(_IMPORT_ONLY)]
+                content_matches = not live_drift
         candidates.append({
             "user_library": str(lib),
             "remote_script_dir": str(rs_dir),
@@ -110,6 +122,7 @@ def _remote_script_block(
             "version": version,
             "matches_server": matches_server,
             "content_matches": content_matches,
+            "live_side_drift": live_drift,
         })
     return {
         "source_content_fingerprint": source_fp,

@@ -770,7 +770,7 @@ def _version_mismatch_recovery(result: push_execute.ExecuteResult) -> str | None
         "each is a fingerprint of the package's CONTENT, not a git commit — "
         "`git cat-file -t` will reject it, and no checkout of it exists. Two "
         "paths:\n"
-        "  1. Update the Remote Script to match the CLI: run `/ableton-mcp-install`, "
+        "  1. Update the Remote Script to match the running server: run `/ableton-mode-switch`, "
         "then fully quit and reopen Live (Live caches Control Surface modules at "
         "startup — `/mcp` alone won't reload them).\n"
         "  2. Keep the live session and pin the CLI to the Remote Script's own "

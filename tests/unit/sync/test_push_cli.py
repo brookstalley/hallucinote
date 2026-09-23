@@ -3133,7 +3133,9 @@ def test_version_mismatch_recovery_teaches_pin_recipe():
     assert "Remote Scripts/Hallucinote/hallucinote_mcp" in text
     assert "PYTHONPATH" in text
     assert "preflight" in text
-    assert "ableton-mcp-install" in text  # the reinstall path is offered too
+    # the re-vendor path is offered too — through the mode switch (#312), which
+    # vendors from the running server, not the first-install skill
+    assert "ableton-mode-switch" in text
 
 
 def test_version_mismatch_recovery_never_calls_the_suffix_a_commit():

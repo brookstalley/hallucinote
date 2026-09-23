@@ -2174,6 +2174,19 @@ def test_an_unreadable_manifest_costs_only_that_lens(tmp_path: Path):
     assert skip["available_genres"] == []
 
 
+def test_a_wrong_shaped_manifest_costs_only_that_lens(tmp_path: Path):
+    """Parses, but `curves` is a list: a hand-edited or truncated manifest must
+    still be a skip, not an AttributeError that loses the whole report."""
+    curves = _pink_reference_dir(tmp_path)
+    (curves / "manifest.json").write_text('{"curves": ["pink-rock"]}', encoding="utf-8")
+    report = analyze_mix(
+        _pink_capture(tmp_path), genre="Pink Rock", reference_curves_dir=curves,
+    )
+    assert report.reference_curve_delta is None
+    (skip,) = _reference_skips(report)
+    assert "could not be read" in skip["reason"]
+
+
 def test_no_declared_genre_yields_no_delta_and_one_skip(tmp_path: Path):
     """R6: absent genre → no delta, never a zero-filled one, and exactly one
     skip naming the declared genre (none) and the curves that exist."""

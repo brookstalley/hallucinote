@@ -704,7 +704,7 @@ def _compare_master_to_reference(
     # every other lens's evidence is independent of it.
     try:
         available = available_genres(curves_dir)
-    except (OSError, ValueError, KeyError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         return None, {
             "kind": "reference_curve",
             "reason": (
@@ -739,7 +739,7 @@ def _compare_master_to_reference(
         )
     try:
         curve = load_reference_curve(genre, curves_dir)
-    except (OSError, ValueError, KeyError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         return _skip(
             f"the reference curve for {genre!r} is listed but could not be read "
             f"({type(exc).__name__}: {exc}); re-run the generator"

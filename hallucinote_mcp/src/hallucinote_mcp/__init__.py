@@ -10,8 +10,8 @@ the version handshake detect SOURCE drift between the MCP server side and
 the Remote Script side — the W2-5 root cause behind hours of debugging
 when chunks A/B/C/D's source updates hadn't propagated into Live's User
 Library. Any change to those files invalidates the fingerprint; the
-handshake then surfaces a structured "Remote Script outdated, re-run
-/ableton-mcp-install" error.
+handshake then surfaces a structured "Remote Script outdated" error whose hint
+sends the user to /ableton-mode-switch.
 """
 from __future__ import annotations
 

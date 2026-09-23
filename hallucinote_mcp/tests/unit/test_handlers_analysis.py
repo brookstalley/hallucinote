@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
+from hallucinote.audio.report import SCHEMA_VERSION
 from hallucinote.db import mutations as M
 from hallucinote.db.connection import init_db
 from hallucinote.paths import resolve_portable_path
@@ -182,7 +183,8 @@ def test_analyze_handler_produces_mixreport_json(synthetic_song: Path):
     assert report_path.suffix == ".json"
 
     report = json.loads(report_path.read_text(encoding="utf-8"))
-    assert report["schema_version"] == "1"
+    # The handler writes the CURRENT report version; test_report pins its value.
+    assert report["schema_version"] == SCHEMA_VERSION
     assert report["song_slug"] == "test-song"
     assert len(report["stems"]) == 2
     assert report["master"]["track_id"] == "master"

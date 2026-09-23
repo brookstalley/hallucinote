@@ -339,8 +339,11 @@ class MaskingPair:
     masker's spread excitation exceeds the maskee's own band power — i.e. where
     the masker likely renders the maskee inaudible. ``dominant_band`` is the
     musical-region label (``sub`` / ``lows`` / ``mud`` / ``body`` / ``presence``
-    / ``brilliance`` / ``air``) carrying the most masked energy;
-    ``dominant_region_hz`` is the precise Bark-band Hz edges under it.
+    / ``brilliance`` / ``air``) carrying the most masked energy, with the span
+    it covers as measured — its upper bound is clipped to the analysis ceiling
+    (``SectionMetrics.masking_ceiling_hz``), so ``air`` reads ``air (8k-15.5k)``
+    at 44.1/48 kHz; ``dominant_region_hz`` is the precise Bark-band Hz edges
+    under it.
 
     This is NEUTRAL EVIDENCE, not a judgement — masking is the mechanism of
     foregrounding, not a defect. Whether a given pair is a problem depends on
@@ -729,6 +732,12 @@ class SectionMetrics:
     # bed. Neutral evidence — the interpreter grades it against intent.
     masking: list[MaskingPair] = field(default_factory=list)
     bed_masking: list[BedMasking] = field(default_factory=list)
+    # The highest frequency the masking analysis measured (Hz), read from the
+    # Bark grid (``BarkMap.ceiling_hz``): energy above it is dropped, so every
+    # ``masking`` / ``bed_masking`` fraction is about the span below it. A
+    # comparison against an external reference must stop here too. ``None``
+    # when masking analysis did not run for this section.
+    masking_ceiling_hz: float | None = None
     # Per-part onset-vs-grid timing feel (one entry per transient-rich stem
     # above the confidence floor), populated only when timing analysis is
     # enabled. The read-side counterpart to the `feel` generator. Neutral
@@ -1318,6 +1327,7 @@ def _section_to_dict(
         "bed_masking": [
             _bed_masking_to_dict(b, surface_names) for b in s.bed_masking
         ],
+        "masking_ceiling_hz": s.masking_ceiling_hz,
         "timing": [_part_timing_to_dict(t) for t in s.timing],
         "cross_rhythm": [_part_cross_rhythm_to_dict(c) for c in s.cross_rhythm],
         "phasing": [_phasing_to_dict(p) for p in s.phasing],

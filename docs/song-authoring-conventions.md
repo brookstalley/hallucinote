@@ -67,6 +67,47 @@ machine that ran it — copying the run into `measurements/` is what makes the
 citation survive a clone. (This repo's `examples/punk-fate/` tracks its
 `analysis/` too, as shipped documentation; a normal song workspace does not.)
 
+**Retention: every run has one of four dispositions, and only one is ever
+swept.** `analysis/` grows every session, so it has a lifecycle:
+
+| Disposition | What makes a run this | Fate |
+|---|---|---|
+| **cited** | a `decisions/NN-*.md` names its file | lives in `measurements/`, permanently |
+| **reachable** | a retained run names it as its `compare_to` baseline, or it is the newest run for its `db_seq` (the one `compare_to=<seq>` resolves to) | kept in `analysis/` |
+| **pinned** | the operator marked it (`hallucinote evidence pin`) | kept in `analysis/` |
+| **working** | none of the above | the newest `--keep` are kept; the rest are swept |
+
+Recency does not decide what survives, because reports are cross-referenced:
+deleting a run that a later delta report names as its baseline leaves that
+report's provenance pointing at nothing. Reachability decides, and it is
+transitive: a kept run keeps its baseline.
+
+A sweep that cannot prove a run is *working* refuses and names the run. The
+causes are an unreadable report, whose baselines it cannot see, and an analysis
+in flight. It never deletes on a best-effort basis. `hallucinote evidence
+prune` is a dry run until `--apply`, and it needs an explicit `--song <slug>`
+or `--all`, as `hallucinote captures prune` does. `measurements/` is never a
+sweep target.
+
+**A superseded run is promoted, not deleted.** When a decision records that a
+run's numbers are unusable (a stale fader, a pre-fader stem row), that decision
+is citing the run, so the run goes to `measurements/` like any cited run and
+the decision points there. There is no `superseded/` directory. The reason a
+run is unusable is itself evidence, and it belongs next to the decision that
+says so. In a workspace, copy the run rather than moving it: `analysis/` is
+untracked there, and the copy left behind keeps the local baseline pool whole.
+Where `analysis/` is tracked, as in this repo's example, move it, so the tree
+does not ship the same bytes twice.
+
+A tracked evidence tree must account for every file in it: each file under
+`measurements/` is cited by a decision, and each file under `analysis/` is
+either cited or named as a `compare_to` baseline by a tracked run. A document
+outside the song that publishes the song's figures can be named as a further
+citing surface (`--cite-root`); this repo's tour is one.
+`hallucinote evidence list` shows each run's disposition and flags any
+unaccounted file. For this repo's shipped example, the tracked evidence tree
+also has a byte budget, held by `tests/preferences/test_evidence_retention.py`.
+
 The `attempts/` ledger (`kind: attempt`) records what you *tried* and how it turned out — query it via `/song-attempts` before re-touching a part you've worked before, so you don't re-try a known dead end. Schema + worked example: [`.prawduct/artifacts/song-conventions.md`](../.prawduct/artifacts/song-conventions.md) "The attempt ledger".
 
 The DB lives at `songs/<slug>/<slug>-<branch>.db` (per-branch convention; outside a repo or on detached HEAD, falls back to `<slug>.db`). Both forms are gitignored.

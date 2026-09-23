@@ -23,6 +23,7 @@ payloads (or change the fold contract) before the event-store flip.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -93,6 +94,7 @@ NOT_YET_FOLDED: dict[str, str] = {
     E.BREAKPOINT_ADDED: "outside slice",
     E.BREAKPOINT_REMOVED: "outside slice",
     E.BREAKPOINTS_REPLACED: "outside slice",
+    E.BREAKPOINTS_REPLACED_IN_SPAN: "unemitted: registered ahead of its mutator (#243)",
     E.ABLETON_SESSION_CREATED: "outside slice (sync projection)",
     E.ABLETON_LINK_SET: "outside slice (sync projection)",
     E.ABLETON_LINK_REMOVED: "outside slice (sync projection)",
@@ -447,6 +449,29 @@ def test_every_event_kind_is_classified():
     )
     stale = classified - all_kinds
     assert not stale, f"classified kinds no longer exist: {sorted(stale)}"
+
+
+# Kinds registered in events.py before any mutator emits them. Their
+# classification above was made without a payload to look at, so it must be
+# re-made when an emitter lands — the test below forces that moment.
+UNEMITTED: frozenset[str] = frozenset({"BREAKPOINTS_REPLACED_IN_SPAN"})
+
+
+def test_an_unemitted_kind_is_reclassified_once_something_emits_it():
+    src = Path(E.__file__).resolve().parents[1]
+    events_py = Path(E.__file__).resolve()
+    for name in UNEMITTED:
+        assert isinstance(getattr(E, name, None), str), f"{name} left events.py"
+        users = sorted(
+            str(path.relative_to(src))
+            for path in src.rglob("*.py")
+            if path.resolve() != events_py and name in path.read_text(encoding="utf-8")
+        )
+        assert not users, (
+            f"{name} now has an emitter ({users}): classify it FOLDED or give "
+            "NOT_YET_FOLDED a reason drawn from its real payload, then remove it "
+            "from UNEMITTED"
+        )
 
 
 @pytest.fixture

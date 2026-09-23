@@ -458,6 +458,27 @@ For each section, you have:
   composer that an image control is fine because it isn't listed — an absence
   means "not recognised", and reading it as "not authored" reproduces the
   silent-no-op failure this lens exists to end, one layer up.
+- `reference_curve_delta` — the master's tonal balance against the median of
+  professionally-mixed tracks in the song's DECLARED genre (`songs.genre`, set
+  with `set_song_genre`). One row per Bark band up to `ceiling_hz` (15.5 kHz;
+  nothing above it is measured on either side). Every dB is a band's **share of
+  its own spectrum's total**, so `delta_db` compares balance, never level: a
+  quiet mix with the genre's balance reads 0 dB everywhere, and loudness stays
+  the loudness lens's question. Read `delta_db` against the genre's own spread,
+  `reference_p25_db`..`reference_p75_db` — a band whose `measured_db` sits inside
+  that range is inside what the genre's tracks themselves do; one well outside it
+  is worth a question. Look for SHAPES across adjacent bands (a low end +3 dB over
+  four bands, a 2–4 kHz dip) rather than one band's number, and quote the band in
+  Hz: "the master carries about 3 dB more of its energy below 200 Hz than the
+  rock median, well past the median track's spread — is that weight the point?"
+  **No verdict and no finding, by design** — a mix that departs from its genre's
+  average may be doing it on purpose, and a genre median is era- and
+  corpus-relative (`n_tracks` and the curve's manifest say what it was built
+  from). A `null` `measured_db` is a band with no energy at all. When the field
+  is `null`, the `reference_curve` entry in `skipped_analyses` says why and lists
+  `available_genres`: no genre declared, none shipped for the declared one (a
+  nearer genre is never substituted), or no curves generated yet. Offer to
+  declare a genre only when the composer names one; never pick it for them.
 
 Timing caveats to carry (don't over-claim): drift is measured against a
 constant-tempo grid and a swung part reads as small drift on the fine grid

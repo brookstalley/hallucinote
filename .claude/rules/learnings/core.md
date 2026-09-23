@@ -441,3 +441,7 @@ generous `MCP_TIMEOUT`; a pre-warm hook is best-effort, not the mitigation.**
 ### A segfaulting suite reports a SMALLER suite — a total that dropped is a crash, and a numba crash is usually its cache
 
 **When the suite total is far below the last known one, or xdist prints `INTERNALERROR ... KeyError: <WorkerController>`, a worker died mid-run and every test it held went unreported. The recorded "N passed, 4 failed" is then about a fraction of the tree. For a segfault inside a numba-JIT library (librosa's `pyin`), re-run the one test with `NUMBA_CACHE_DIR=<empty dir>` before suspecting code: a pass there means a stale cache in `.venv`, and deleting that library's `*.nbi`/`*.nbc` files fixes it. On 2026-09-22 a corrupt librosa cache hid 3,600 of 6,670 tests behind a crash that looked like four failures.**
+
+### A delegate's "proposed" deviation is a claim to test at its boundary, not an argument to accept
+
+**When a delegate reports a deviation from its issue as `proposed`, test the case where the deviation's rule changes the outcome before integrating it — a plausible rationale is not evidence. Three in one wave (2026-09-23) were accepted on their argument and each was a real defect the Critic found: a phrase-grading gate keyed on `level` (two loops read `valley`; every fixture looped four times), a retention rule protecting the newest run per DB state (nothing was ever prunable in the normal one-run-per-build loop), and a recording site inside the snapshot assembler (it wrote before the user accepted the capture).**

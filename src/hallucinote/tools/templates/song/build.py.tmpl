@@ -24,6 +24,7 @@ from hallucinote.capture import replay_capture
 from hallucinote.db import init_db, mutations as M, queries as Q, resolve_db_path
 from hallucinote.melody import MelodyReport
 from hallucinote.tools.overview_drift import warn_on_form_drift
+from hallucinote.tools.prose_drift import warn_on_prose_drift
 
 # Per-branch DB filename (W12-A): branch switches pick up the right DB
 # silently; outside a repo / detached HEAD falls back to {{slug}}.db.
@@ -47,8 +48,8 @@ def build(reset: bool = False, force_replay: bool = False) -> str:
 
     State-converger (W12-A): re-running with no source change is a no-op (zero net
     events). `--reset` is a soft reset (W18-C) — wipes build.py-authored content
-    (clips, notes, arrangement, sections, tempo/meter maps, cue points, envelopes)
-    but preserves the mix layout (tracks, returns, devices, sends) AND the Ableton
+    (clips, notes, arrangement, sections, tempo/meter maps, cue points, parameter
+    curves) but preserves the mix layout (tracks, returns, devices, sends) AND the Ableton
     projection (`ableton_sessions` + `ableton_links`); delete the DB file for a full
     clean slate. The lifecycle (open DB → optional reset → build_session → close)
     lives in `hallucinote.authoring.run_build`; this function holds only the
@@ -137,6 +138,14 @@ def report(song_id: str) -> None:
         warn_on_form_drift(
             conn, song_id=song_id, slug="{{slug}}",
             song_dir=Path(__file__).parent,
+        )
+        # #220: prose in this file that names a Live device, or says one is
+        # automated, is checked against what the build actually made — a
+        # docstring describing a device nobody built reads as done to every
+        # later reader. Reports only. A legitimate mention (a device you tried
+        # and cut) takes `# hallucinote:allow device-prose -- <why>` on its line.
+        warn_on_prose_drift(
+            conn, song_id=song_id, song_dir=Path(__file__).parent,
         )
     finally:
         conn.close()

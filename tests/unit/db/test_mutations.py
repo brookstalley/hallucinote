@@ -82,6 +82,47 @@ def test_create_song_accepts_hyphen_and_underscore(conn):
     assert Q.get_song(conn, sid2)["name"] == "under_slug"
 
 
+# ---------- declared genre (#261) ----------
+
+
+def test_set_song_genre_stores_as_written_and_emits_event(conn, song):
+    M.set_song_genre(conn, song_id=song, genre="  Hip-Hop ", actor="llm")
+    assert Q.get_song(conn, song)["genre"] == "Hip-Hop"
+    last = _events(conn)[-1]
+    assert last["kind"] == E.SONG_GENRE_SET
+    assert json.loads(last["payload_json"]) == {"genre": "Hip-Hop"}
+    assert last["actor"] == "llm"
+
+
+def test_set_song_genre_is_idempotent(conn, song):
+    M.set_song_genre(conn, song_id=song, genre="Rock")
+    before = len(_events(conn))
+    M.set_song_genre(conn, song_id=song, genre="Rock")
+    assert len(_events(conn)) == before
+
+
+def test_set_song_genre_none_clears_it(conn, song):
+    M.set_song_genre(conn, song_id=song, genre="Rock")
+    M.set_song_genre(conn, song_id=song, genre=None)
+    assert Q.get_song(conn, song)["genre"] is None
+    assert json.loads(_events(conn)[-1]["payload_json"]) == {"genre": None}
+
+
+def test_set_song_genre_rejects_a_blank_genre(conn, song):
+    with pytest.raises(ValueError, match="non-empty"):
+        M.set_song_genre(conn, song_id=song, genre="   ")
+    assert Q.get_song(conn, song)["genre"] is None
+
+
+def test_set_song_genre_rejects_an_unknown_song(conn):
+    with pytest.raises(ValueError, match="no song"):
+        M.set_song_genre(conn, song_id="missing", genre="Rock")
+
+
+def test_a_new_song_declares_no_genre(conn, song):
+    assert Q.get_song(conn, song)["genre"] is None
+
+
 def test_update_tempo_point_emits_update_event(conn, song):
     pid = M.add_tempo_point(conn, song_id=song, start_bar=1.0, tempo_bpm=132.0)
     M.update_tempo_point(conn, point_id=pid, tempo_bpm=130.0)

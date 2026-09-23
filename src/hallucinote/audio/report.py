@@ -50,6 +50,10 @@ if TYPE_CHECKING:  # the lens modules import stereo.py, which imports this
 #        image control on either axis (width or position), carrying the
 #        measured `position` and `width` beside `correlation` and
 #        `mono_sum_loss_db`; and each section gained `masking_ceiling_hz`.
+#        Additive in the same version: `reference_curve_delta`, the master's
+#        per-Bark-band tonal balance against a shipped genre reference curve
+#        (null, with a `reference_curve` skip entry, when the song declares no
+#        genre or no curve ships for it).
 SCHEMA_VERSION = "2"
 
 
@@ -890,6 +894,50 @@ class EnergyRealization:
     skipped: list[str]
 
 
+@dataclass(frozen=True)
+class ReferenceBandDelta:
+    """One Bark band of the master's long-term spectrum against a genre curve.
+
+    Every dB value is relative to its OWN spectrum's band-summed total (0 dB =
+    the whole spectrum), so ``delta_db`` compares shares of energy, never
+    levels: a quiet mix with the genre's balance reads 0 dB everywhere.
+    ``reference_p25_db`` / ``reference_p75_db`` are the quartiles of the tracks
+    behind the median, on the same footing — a delta that stays inside them is
+    inside the genre's own spread. ``measured_db`` is ``-inf`` (JSON ``null``)
+    for a band with no measured energy at all.
+    """
+    lower_hz: float
+    upper_hz: float
+    measured_db: float
+    reference_db: float
+    delta_db: float
+    reference_p25_db: float
+    reference_p75_db: float
+
+
+@dataclass(frozen=True)
+class ReferenceCurveDelta:
+    """The master's tonal balance against the declared genre's reference curve.
+
+    Present only when the song declares a genre with a shipped curve; otherwise
+    the report carries ``null`` and a ``reference_curve`` skip entry naming the
+    declared genre and the available ones — never a zero-filled delta, never a
+    guessed genre. ``ceiling_hz`` is the top of the grid: nothing above it was
+    measured on either side, because above it an MP3-sourced reference measures
+    the encoder's lowpass rather than the music.
+
+    Neutral evidence. No finding kind derives from it and no verdict rides on
+    it; ``/mix-review`` reads it against the song's intent.
+    """
+    genre: str
+    reference_label: str
+    n_tracks: int
+    ceiling_hz: float
+    normalisation: str
+    curve_code_version: str
+    bands: tuple[ReferenceBandDelta, ...]
+
+
 # Which MixReport block feeds a Finding, and which is evidence a reader
 # interprets. Every measurement block on MixReport must appear in exactly one
 # of these two maps — `test_every_lens_block_declares_whether_it_gates` fails
@@ -939,6 +987,11 @@ EVIDENCE_ONLY_BLOCKS: dict[str, str] = {
         "an INTENT lens — declared per-section intensity ranked against "
         "rendered LUFS-S and onset density; a low correlation is a "
         "conversation about the arrangement, never a build failure"
+    ),
+    "reference_curve_delta": (
+        "an INTENT lens — the master's band shares against a genre median; a "
+        "mix that departs from its genre's average may be doing so on purpose, "
+        "so the delta is evidence for the reader and never a verdict"
     ),
 }
 
@@ -1035,6 +1088,10 @@ class MixReport:
     # needs >= 2 ranks) — recorded with a skipped_analyses entry, never a
     # fabricated ρ. A ruler: ranked intensity vs intent + inversions, no verdict.
     energy_realization: EnergyRealization | None = None
+    # Master tonal balance against the declared genre's shipped reference curve.
+    # None when the song declares no genre, no curve ships for it, or the master
+    # could not be compared — with a `reference_curve` skip entry saying which.
+    reference_curve_delta: ReferenceCurveDelta | None = None
     # Capture-length audit, BOTH questions, serialized by AlignmentReport alone:
     # `method`/`common_length`/`max_drift_*`/`surfaces` are the per-surface trim
     # applied before analysis so the correction is visible, not silent
@@ -1184,6 +1241,11 @@ class MixReport:
                 if self.energy_realization is not None
                 else None
             ),
+            "reference_curve_delta": (
+                _reference_delta_to_dict(self.reference_curve_delta)
+                if self.reference_curve_delta is not None
+                else None
+            ),
             "alignment": self.alignment,
             "integrity": [_integrity_to_dict(i) for i in self.integrity],
             "phase_relations": [_phase_to_dict(p) for p in self.phase_relations],
@@ -1194,6 +1256,29 @@ class MixReport:
             ),
             "compare_to": self.compare_to,
         }
+
+
+def _reference_delta_to_dict(d: ReferenceCurveDelta) -> dict[str, Any]:
+    return {
+        "genre": d.genre,
+        "reference_label": d.reference_label,
+        "n_tracks": d.n_tracks,
+        "ceiling_hz": d.ceiling_hz,
+        "normalisation": d.normalisation,
+        "curve_code_version": d.curve_code_version,
+        "bands": [
+            {
+                "lower_hz": b.lower_hz,
+                "upper_hz": b.upper_hz,
+                "measured_db": _finite_or_none(b.measured_db),
+                "reference_db": _finite_or_none(b.reference_db),
+                "delta_db": _finite_or_none(b.delta_db),
+                "reference_p25_db": _finite_or_none(b.reference_p25_db),
+                "reference_p75_db": _finite_or_none(b.reference_p75_db),
+            }
+            for b in d.bands
+        ],
+    }
 
 
 def _stem_to_dict(s: StemMetrics) -> dict[str, Any]:

@@ -1833,3 +1833,87 @@ def test_analyze_handler_summary_carries_the_master_refusal(synthetic_song: Path
     assert not [
         d for d in report["compare_to"]["deltas"] if d["track_id"] == "master"
     ]
+
+
+# ---------------------------------------------------------------------------
+# Declared genre → the tonal-balance reference curve (#261).
+# ---------------------------------------------------------------------------
+
+
+def _declare_genre(song_dir: Path, slug: str, genre: str | None) -> None:
+    conn = init_db(song_dir / f"{slug}.db")
+    try:
+        song_id = conn.execute(
+            "SELECT id FROM songs WHERE name = ?", (slug,)
+        ).fetchone()["id"]
+        M.set_song_genre(conn, song_id=song_id, genre=genre)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_collect_genre_reads_the_declared_genre(synthetic_song: Path):
+    slug = "test-song"
+    conn = init_db(synthetic_song / f"{slug}.db")
+    try:
+        song_id = f"song-{slug}"
+        assert analysis_handlers._collect_genre(conn, song_id) is None
+        M.set_song_genre(conn, song_id=song_id, genre="Hip-Hop")
+        conn.commit()
+        assert analysis_handlers._collect_genre(conn, song_id) == "Hip-Hop"
+        assert analysis_handlers._collect_genre(conn, "no-such-song") is None
+    finally:
+        conn.close()
+
+
+def test_analyze_handler_threads_the_declared_genre(synthetic_song: Path):
+    """The genre reaches analyze_mix: with no curve shipped for it, the skip
+    names it — a handler that dropped it would report no genre declared."""
+    slug = "test-song"
+    _declare_genre(synthetic_song, slug, "Polka Noir")
+    captures = _write_captures(
+        synthetic_song / "captures" / "20260923T100000Z", song_slug=slug,
+    )
+    result = analysis_handlers.analyze_handler(
+        None, song_slug=slug, captures_dir=str(captures),
+    )
+    report = json.loads(Path(result["report_path"]).read_text(encoding="utf-8"))
+    assert report["reference_curve_delta"] is None
+    [skip] = [s for s in report["skipped_analyses"] if s["kind"] == "reference_curve"]
+    assert skip["declared_genre"] == "Polka Noir"
+
+
+def test_analyze_handler_populates_the_delta_when_a_curve_ships(
+    synthetic_song: Path, tmp_path: Path, monkeypatch,
+):
+    from hallucinote.audio import reference as R
+    from hallucinote.audio.bark import BARK_EDGES_HZ
+
+    curves = tmp_path / "curves"
+    curves.mkdir()
+    flat = [-13.8] * (len(BARK_EDGES_HZ) - 1)
+    (curves / "polka-noir.json").write_text(json.dumps({
+        "format_version": "1", "genre": "polka-noir", "label": "Polka Noir",
+        "n_tracks": 31, "ceiling_hz": 15500.0, "band_edges_hz": list(BARK_EDGES_HZ),
+        "median_db": flat, "p25_db": flat, "p75_db": flat, "code_version": "fixture",
+    }), encoding="utf-8")
+    (curves / "manifest.json").write_text(json.dumps({"curves": {
+        "polka-noir": {"file": "polka-noir.json", "label": "Polka Noir", "n_tracks": 31},
+    }}), encoding="utf-8")
+    monkeypatch.setattr(R, "CURVES_DIR", curves)
+
+    slug = "test-song"
+    _declare_genre(synthetic_song, slug, "Polka Noir")
+    captures = _write_captures(
+        synthetic_song / "captures" / "20260923T101000Z", song_slug=slug,
+    )
+    result = analysis_handlers.analyze_handler(
+        None, song_slug=slug, captures_dir=str(captures),
+    )
+    report = json.loads(Path(result["report_path"]).read_text(encoding="utf-8"))
+    delta = report["reference_curve_delta"]
+    assert delta is not None
+    assert delta["genre"] == "polka-noir"
+    assert delta["n_tracks"] == 31
+    assert delta["ceiling_hz"] == 15500.0
+    assert not [s for s in report["skipped_analyses"] if s["kind"] == "reference_curve"]

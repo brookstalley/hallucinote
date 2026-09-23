@@ -36,6 +36,7 @@ from hallucinote.db import events as E, init_db, mutations as M
 
 FOLDED: frozenset[str] = frozenset({
     E.SONG_CREATED, E.SONG_UPDATED, E.SONG_TIMING_MODE_SET, E.SONG_TUNING_SET,
+    E.SONG_GENRE_SET,
     E.TRACK_CREATED, E.TRACK_UPDATED, E.TRACK_DELETED,
     E.TRACK_MIXER_SET, E.TRACK_ROUTING_SET,
     E.CLIP_CREATED, E.CLIP_UPDATED, E.CLIP_DELETED,
@@ -142,6 +143,10 @@ def _fold_event(conn, kind: str, payload: dict, song_id, clip_id) -> None:
         conn.execute(
             "UPDATE songs SET tuning_ref = ?, tuning_data = ? WHERE id = ?",
             (p["tuning_ref"], p["tuning_data"], song_id),
+        )
+    elif kind == E.SONG_GENRE_SET:
+        conn.execute(
+            "UPDATE songs SET genre = ? WHERE id = ?", (p["genre"], song_id),
         )
     elif kind == E.TRACK_CREATED:
         conn.execute(
@@ -339,6 +344,7 @@ def _build_representative_song(conn) -> None:
     M.set_song_timing_mode(conn, song_id=sid, timing_mode="native")
     M.set_song_tuning(conn, song_id=sid, tuning_ref="tunings/gamma.ascl",
                       tuning_data='{"reference_note":60}')
+    M.set_song_genre(conn, song_id=sid, genre="Hip-Hop")
 
     M.add_tempo_point(conn, song_id=sid, start_bar=1.0, tempo_bpm=122.0)
     M.add_time_signature_point(conn, song_id=sid, start_bar=1.0,

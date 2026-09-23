@@ -20,6 +20,9 @@ SONG_CONTENT_RESET = "song_content_reset"
 # MICROTUNE (TUN-4Q7W): alternate-tuning bolt-on. Set when a song is bound to a
 # pulled non-12-TET tuning — records the cached .ascl ref + the derived blob.
 SONG_TUNING_SET = "song_tuning_set"
+# #261: the song's declared genre (payload {genre}; None clears it). Selects the
+# reference curve the analysis compares the master's tonal balance against.
+SONG_GENRE_SET = "song_genre_set"
 TRACK_CREATED = "track_created"
 TRACK_UPDATED = "track_updated"
 TRACK_DELETED = "track_deleted"

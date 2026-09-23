@@ -617,6 +617,21 @@ def _collect_declared_energy(
     ]
 
 
+def _collect_genre(conn: sqlite3.Connection, song_id: str) -> str | None:
+    """The song's DECLARED genre (``songs.genre``), which selects the reference
+    curve ``analyze_mix`` compares the master's tonal balance against.
+
+    ``None`` when none is declared — ``analyze_mix`` then records a
+    ``reference_curve`` skip naming the genres that have curves. Read as
+    declared, never inferred: a genre the song did not claim would compare it
+    against a target nobody chose.
+    """
+    row = Q.get_song(conn, song_id)
+    if row is None:
+        return None
+    return row["genre"]
+
+
 def _collect_tempo_map(
     conn: sqlite3.Connection, song_id: str,
 ) -> list[TempoSegment]:
@@ -773,6 +788,7 @@ def analyze_handler(
         declared_images = _collect_declared_image_controls(conn, song_id) if song_id else []
         sections = _collect_sections(conn, song_id) if song_id else []
         declared_energy = _collect_declared_energy(conn, song_id) if song_id else []
+        genre = _collect_genre(conn, song_id) if song_id else None
         tempo_map = _collect_tempo_map(conn, song_id) if song_id else []
         stem_gains = _collect_stem_gains(conn, song_id) if song_id else {}
         master_fader_volume = (
@@ -887,6 +903,9 @@ def analyze_handler(
             # already fixed, because delivered_true_peak_dbtp never moved.
             master_fader_source="song_db",
             master_fader_verified=False,
+            # The song's declared genre selects the tonal-balance reference
+            # curve; None → a `reference_curve` skip, never a guessed genre.
+            genre=genre,
             compare_to=compare_to,
             analysis_dir=analysis_dir,
         )

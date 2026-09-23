@@ -79,6 +79,7 @@ where = ["src"]
 # the empty decisions/ + annotations/ dirs the scaffold reproduces.
 [tool.setuptools.package-data]
 "hallucinote.tools" = ["templates/**/*", "templates/**/.gitkeep"]
+"hallucinote.audio" = ["reference_curves/*.json", "reference_curves/*.md"]
 
 # --- lint (INF-2C4X) ------------------------------------------------------------
 # Pragmatic, high-signal ruleset: pyflakes (F) + the pycodestyle error classes

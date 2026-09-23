@@ -8,12 +8,26 @@ misses. Constants are calibrated here.
 """
 from __future__ import annotations
 
+import json
+import re
 import time
 
 import numpy as np
 import pytest
 
-from hallucinote.audio.masking import analyze_masking_window
+from hallucinote.audio.bark import bark_band_map
+from hallucinote.audio.masking import (
+    _MUSICAL_REGIONS,
+    _fmt_hz,
+    _region_label,
+    analyze_masking_window,
+)
+from hallucinote.audio.report import (
+    LoudnessMetrics,
+    MixReport,
+    SectionMetrics,
+    StemMetrics,
+)
 from tests.unit.audio.fixtures import SAMPLE_RATE, concat, silence, sine
 
 SR = SAMPLE_RATE
@@ -168,3 +182,126 @@ def test_perf_twelve_stems_within_budget():
     # One 2s window of 12 stems must be well under a second.
     assert elapsed < 2.0
     assert len(result.pairs) <= 5  # top_n
+
+
+# --------------------------------------------------------------------------- #
+# The analysis ceiling: labels and the report state only the span measured
+# --------------------------------------------------------------------------- #
+
+_LABEL_SPAN = re.compile(r"^(\w+) \(([\d.]+k?)-([\d.]+k?)\)$")
+
+
+def _parse_hz(text: str) -> float:
+    return float(text[:-1]) * 1000.0 if text.endswith("k") else float(text)
+
+
+def _air_pair(sr: int):
+    # A loud masker and a quiet maskee in the same high Bark band, below the
+    # ceiling at every rate used here, so the dominant region is air.
+    a = sine(9000.0, DUR, amplitude=0.8, sr=sr)
+    b = sine(9100.0, DUR, amplitude=0.01, sr=sr)
+    return analyze_masking_window([("A", a), ("B", b)], sr)
+
+
+@pytest.mark.parametrize(
+    ("sr", "ceiling_hz", "label"),
+    [
+        (48_000, 15_500.0, "air (8k-15.5k)"),
+        (44_100, 15_500.0, "air (8k-15.5k)"),
+        (22_050, 11_025.0, "air (8k-11.025k)"),
+    ],
+)
+def test_air_label_is_bounded_at_the_measured_ceiling(sr, ceiling_hz, label):
+    result = _air_pair(sr)
+    assert result.ceiling_hz == pytest.approx(ceiling_hz)
+    pair = result.pairs[0]
+    assert pair.masker_track_id == "A" and pair.maskee_track_id == "B"
+    assert pair.dominant_band == label
+    assert pair.dominant_region_hz[1] <= result.ceiling_hz
+
+
+def test_ceiling_is_the_bark_maps_not_a_second_constant():
+    for sr in (16_000, 22_050, 44_100, 48_000, 96_000):
+        a = sine(2000.0, DUR, amplitude=0.8, sr=sr)
+        b = sine(2100.0, DUR, amplitude=0.01, sr=sr)
+        result = analyze_masking_window([("A", a), ("B", b)], sr)
+        assert result.ceiling_hz == bark_band_map(sr, 2048).ceiling_hz
+
+
+def test_empty_result_still_states_its_ceiling():
+    result = analyze_masking_window([("A", sine(2000.0, DUR))], SR)
+    assert result.pairs == [] and result.bed == []
+    assert result.ceiling_hz == bark_band_map(SR, 2048).ceiling_hz
+
+
+@pytest.mark.parametrize("sr", [8_000, 12_000, 16_000, 22_050, 44_100, 48_000, 96_000])
+def test_no_band_label_names_an_upper_bound_above_the_ceiling(sr):
+    # Every Bark band the grid can produce at this rate, labelled the way the
+    # analyzer labels it: the stated span must sit inside what was measured.
+    bark = bark_band_map(sr, 2048)
+    for k in range(bark.n_bands):
+        lo, hi = bark.edges_hz[k], bark.edges_hz[k + 1]
+        label = _region_label((lo + hi) / 2.0, bark.ceiling_hz)
+        m = _LABEL_SPAN.match(label)
+        assert m, label
+        assert _parse_hz(m.group(3)) <= bark.ceiling_hz + 1e-9, (sr, label)
+        assert _parse_hz(m.group(2)) < _parse_hz(m.group(3)), (sr, label)
+
+
+def test_labels_below_the_ceiling_are_unchanged():
+    # Relabelling touches only a region the ceiling cuts; the others keep
+    # their full musical span.
+    ceiling = bark_band_map(SR, 2048).ceiling_hz
+    expected = {
+        "sub": "sub (0-60)",
+        "lows": "lows (60-250)",
+        "mud": "mud (250-500)",
+        "body": "body (500-2k)",
+        "presence": "presence (2k-5k)",
+        "brilliance": "brilliance (5k-8k)",
+    }
+    for name, lo, _hi in _MUSICAL_REGIONS:
+        if name in expected:
+            assert _region_label(lo, ceiling) == expected[name]
+
+
+def test_fmt_hz_refuses_infinity():
+    # The open-ended region bound used to render as "20k", a span the analysis
+    # never reaches. A non-finite bound must never reach a label.
+    with pytest.raises(ValueError):
+        _fmt_hz(float("inf"))
+
+
+def _section(**kwargs) -> SectionMetrics:
+    stem = StemMetrics(
+        track_id="master", surface_kind="master", surface_name="Master",
+        loudness=LoudnessMetrics(
+            lufs_i=-23.0, lufs_s_median=-22.8, lufs_m_peak=-21.0,
+            true_peak_dbtp=-1.0,
+        ),
+    )
+    return SectionMetrics(
+        section_name="verse", start_beat=0.0, end_beat=16.0, master=stem,
+        **kwargs,
+    )
+
+
+def _section_json(section: SectionMetrics) -> dict:
+    report = MixReport(
+        song_slug="s", captures_dir="/x", captured_at="20260923T000000Z",
+        analyzer_signature="hallucinote-analyzer-v1", stems=[],
+        master=section.master, per_section=[section],
+    )
+    return json.loads(json.dumps(report.to_json_dict()))["per_section"][0]
+
+
+def test_report_states_the_masking_ceiling():
+    ceiling = _air_pair(SR).ceiling_hz
+    section = _section_json(_section(masking_ceiling_hz=ceiling))
+    assert section["masking_ceiling_hz"] == pytest.approx(15_500.0)
+
+
+def test_report_ceiling_is_null_when_masking_did_not_run():
+    section = _section_json(_section())
+    assert "masking_ceiling_hz" in section
+    assert section["masking_ceiling_hz"] is None

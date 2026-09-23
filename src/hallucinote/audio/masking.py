@@ -17,7 +17,9 @@ labelled masking ground truth for real music).
 Pipeline per window, per stem:
 
   1. Mono-sum, STFT → power per (frame, FFT-bin).
-  2. Bin power → Bark critical-band power (24 Zwicker bands).
+  2. Bin power → Bark critical-band power (24 Zwicker bands). Bins above the
+     grid's ceiling (``BarkMap.ceiling_hz``: the top Bark edge, 15.5 kHz, or
+     Nyquist when that is lower) are dropped — nothing above it is measured.
   3. Schroeder (1979) two-slope spreading function → per-band *spread
      excitation* (a masker's reach into neighbouring bands).
 
@@ -55,7 +57,9 @@ from .report import BedMasking, MaskingPair
 
 # Musical region labels (non-overlapping, by band-centre frequency) — the
 # engineer's vocabulary the goals doc asks the report to speak. Hz stays under
-# the hood in ``dominant_region_hz``.
+# the hood in ``dominant_region_hz``. ``air`` is open-ended here only for
+# classification: its rendered label is bounded at the analysis ceiling
+# (``BarkMap.ceiling_hz``), because no bin above that edge is ever measured.
 _MUSICAL_REGIONS: tuple[tuple[str, float, float], ...] = (
     ("sub", 0.0, 60.0),
     ("lows", 60.0, 250.0),
@@ -87,9 +91,15 @@ _EPS = 1e-12
 
 @dataclass(frozen=True)
 class MaskingWindowResult:
-    """Both masking views for one window — ordered pairs + cumulative bed."""
+    """Both masking views for one window — ordered pairs + cumulative bed.
+
+    ``ceiling_hz`` is the highest frequency the analysis measured (the Bark
+    grid's top edge at this sample rate): energy above it is dropped, so no
+    fraction here says anything about the span above it.
+    """
     pairs: list[MaskingPair]
     bed: list[BedMasking]
+    ceiling_hz: float
 
 
 def analyze_masking_window(
@@ -137,7 +147,7 @@ def analyze_masking_window(
         order.append(track_id)
 
     if len(order) < 2:
-        return MaskingWindowResult(pairs=[], bed=[])
+        return MaskingWindowResult(pairs=[], bed=[], ceiling_hz=bark.ceiling_hz)
 
     # Align all stems to the shortest frame count (windows can differ by a
     # frame at the STFT boundary) so tile-wise comparisons are well-defined.
@@ -166,7 +176,9 @@ def analyze_masking_window(
     bed = [b for b in bed if b.masked_fraction >= reporting_floor]
     bed.sort(key=lambda b: b.masked_fraction, reverse=True)
 
-    return MaskingWindowResult(pairs=pairs[:top_n], bed=bed[:top_n])
+    return MaskingWindowResult(
+        pairs=pairs[:top_n], bed=bed[:top_n], ceiling_hz=bark.ceiling_hz,
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -254,7 +266,7 @@ def _masked_fraction(
     masked_energy_per_band = np.where(masked, maskee_power, 0.0).sum(axis=1)
     dom_band = int(np.argmax(masked_energy_per_band))
     lo, hi = bark.edges_hz[dom_band], bark.edges_hz[dom_band + 1]
-    return fraction, _region_label((lo + hi) / 2.0), (lo, hi)
+    return fraction, _region_label((lo + hi) / 2.0, bark.ceiling_hz), (lo, hi)
 
 
 # --------------------------------------------------------------------------- #
@@ -310,16 +322,19 @@ def _to_mono(audio: np.ndarray) -> np.ndarray:
     return audio
 
 
-def _region_label(center_hz: float) -> str:
+def _region_label(center_hz: float, ceiling_hz: float) -> str:
+    """Region name plus the span it covers *as measured*: a region's upper
+    bound is clipped to the analysis ceiling, so a label never names a
+    frequency the analysis does not reach."""
     for name, lo, hi in _MUSICAL_REGIONS:
         if lo <= center_hz < hi:
-            return f"{name} ({_fmt_hz(lo)}-{_fmt_hz(hi)})"
-    return "air (8k+)"
+            return f"{name} ({_fmt_hz(lo)}-{_fmt_hz(min(hi, ceiling_hz))})"
+    raise ValueError(f"no musical region contains {center_hz!r} Hz")
 
 
 def _fmt_hz(hz: float) -> str:
-    if hz == float("inf"):
-        return "20k"
+    if not np.isfinite(hz):
+        raise ValueError(f"cannot label a non-finite frequency: {hz!r}")
     if hz >= 1000.0:
         return f"{hz / 1000.0:g}k"
     return f"{hz:g}"

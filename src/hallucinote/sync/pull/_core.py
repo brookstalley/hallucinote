@@ -41,7 +41,10 @@ class PullCall:
     map onto today's surface if needed.
 
     Expected `result` shape per key kind:
-      - `session_info`           -> {master: {volume, panning}, tempo, signature, ...}
+      - `session_info`           -> {master: {volume, panning}, tempo,
+                                     signature: {numerator, denominator},
+                                     loop: {enabled, start, length}, ...}
+                                    (loop is reported as a note, never stored)
       - `returns_list`           -> [{index, name, volume, panning, ...}, ...]
       - `track_info:<track_id>`  -> {name, type, volume, panning, mute?, solo?,
                                      arm?, color?, ...}  (mixer fields)
@@ -107,6 +110,13 @@ class ApplyResult:
     mistaken for "no drift" (the dangerous-twin: a version-skewed probe that
     silently degrades to `mutations: 0`). `pull_cli execute` exits non-zero when
     it is > 0.
+
+    `notes` carries informational lines about Live state the pull READ but
+    deliberately does not store — the arrangement loop region, for one. They
+    are not diffs, so they never go in `details` (which would claim a change
+    that was not made), and they are not problems, so they never go in
+    `warnings`. A note never accompanies a mutation or an event row. The name
+    mirrors `PullPlan.notes`, the plan-side advisory channel.
     """
     mutations: int = 0
     no_ops: int = 0
@@ -114,6 +124,7 @@ class ApplyResult:
     unreadable: int = 0
     warnings: list[str] = field(default_factory=list)
     details: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -184,11 +195,21 @@ def _ints_differ(new: Any, existing: Any) -> bool:
 
 
 def _parse_signature(s: Any) -> tuple[int, int]:
-    """Parse a `"N/D"` signature string. Raises ValueError on malformed input."""
-    parts = str(s).split("/")
-    if len(parts) != 2:
-        raise ValueError(f"expected 'N/D', got {s!r}")
-    num, den = int(parts[0]), int(parts[1])
+    """Parse a signature from either shape it arrives in: the
+    ``{numerator, denominator}`` dict ``ableton_session(action='info')`` returns,
+    or a ``"N/D"`` string. Raises ValueError on malformed input."""
+    if isinstance(s, dict):
+        try:
+            num, den = int(s["numerator"]), int(s["denominator"])
+        except (KeyError, TypeError, ValueError) as e:
+            raise ValueError(
+                f"expected {{numerator, denominator}}, got {s!r}"
+            ) from e
+    else:
+        parts = str(s).split("/")
+        if len(parts) != 2:
+            raise ValueError(f"expected 'N/D', got {s!r}")
+        num, den = int(parts[0]), int(parts[1])
     if num <= 0 or den <= 0:
         raise ValueError(f"signature {s!r}: numerator/denominator must be positive")
     return num, den

@@ -400,11 +400,16 @@ def measure_capture_span(
 
     **This refusal does NOT retire itself, and the reason it gives will go stale.**
     It is keyed on today's bar-1-only materialization. When variable-tempo
-    rendering lands (`#321`, `#259`, both annotated with this obligation), the
-    predicate will keep declining on every variable-tempo song and keep citing a
-    push gap that no longer exists — a report naming a retired limitation as why
-    it stayed quiet. Whoever lands that capability has to come back and delete
-    this guard; nothing here will prompt them.
+    rendering lands (`#321`, annotated with this obligation), the predicate will
+    keep declining on every variable-tempo song and keep citing a push gap that
+    no longer exists — a report naming a retired limitation as why it stayed
+    quiet. Whoever lands that capability has to come back and delete this guard;
+    nothing here will prompt them.
+
+    Per-scene tempo is NOT that capability and does not retire this guard: the
+    scenes push phase writes section tempi to session-view scenes, which take
+    effect only when a scene is launched, while a render drives the arrangement
+    transport at the one global tempo.
     """
     stop_beat = capture.stop_at_beat + capture.ring_out_beats
     declared_beats = stop_beat - capture.start_at_beat

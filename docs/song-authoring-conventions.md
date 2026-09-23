@@ -18,6 +18,7 @@ Conventions for authoring `build.py` against the Hallucinote library. Companion 
 - [Meter (4/4 vs. other)](#meter-44-vs-other)
 - [Master, group, and return envelopes — performed automation](#master-group-and-return-envelopes--performed-automation)
 - [Audio-track + song-spanning envelopes](#audio-track--song-spanning-envelopes-env-9p4t-now-performed)
+- [Section-scoped automation — one timeline per lane](#section-scoped-automation--one-timeline-per-lane)
 - [The PRE-MAIN submaster bus (master-like automation without `.als`)](#the-pre-main-submaster-bus-master-like-automation-without-als)
 - [Enum-parameter envelopes (Amp Type, Filter Type, LFO Sync, …)](#enum-parameter-envelopes-amp-type-filter-type-lfo-sync-)
 - [Tempo of non-4/4 BPM](#tempo-of-non-44-bpm)
@@ -648,6 +649,22 @@ What that means when you author one:
 **Long envelopes that no single session clip covers** — midi OR audio hosts — also perform. The planner infers the route from the envelope's span: covered by one session clip → per-clip (session-clip route); not covered → perform (continuous ride). So a song-spanning volume/pan/send ride needs no hand-partitioning; it's span-bounded, not clip-bounded. A within-one-clip envelope still rides that clip.
 
 ---
+
+## Section-scoped automation — one timeline per lane
+
+An envelope is one timeline per Live automation lane: its identity is the song, the
+target, the send's return and the parameter, never the section. Sections author their
+part of it with `M.replace_breakpoints_in_span(envelope_id=, start_beats=, end_beats=,
+breakpoints=)`. The span is closed on both ends, every breakpoint must lie inside it,
+and only that span's existing breakpoints are replaced, so a verse and a chorus can
+ride the same send without either clobbering the other.
+
+Two sections writing **overlapping** spans of one envelope in one build is an error, not
+a merge, because choosing a winner is a musical decision. Spans that touch at a boundary
+beat overlap, so hand off half-open: end the earlier section's span just before the later
+one starts. Use `replace_breakpoints` only for an envelope authored as one whole gesture,
+and not on an envelope that sections already write by span in the same build: a
+whole-timeline replace overwrites their spans.
 
 ## Referencing a sample (audio clips)
 

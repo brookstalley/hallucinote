@@ -277,6 +277,10 @@ technical_decisions:
       rationale: "Bindings to Ableton don't live on core rows. Multiple sessions per song are intentional — one song can be bound to several Live sets without aliasing. `link_db_to_ableton(session_id, db_kind, db_id, ableton_index)` is the generic mutator that replaced three per-domain link_*_to_ableton functions."
       alternatives_considered: "Per-domain ableton_index columns on every entity row (rejected — coupled core schema to the rendering layer)."
       date: "2026-05-15 (chunk 1)"
+    - decision: "One automation timeline per envelope identity; sections share it through span-scoped writes (#243)"
+      rationale: "The identity (song, target_kind, target track, send return, parameter_path) mirrors Live's one automation lane per parameter, so a second, section-scoped key would only move the merge to push time, where the section intent is gone. Two sections author disjoint spans of the one timeline with `replace_breakpoints_in_span`; overlapping spans in one build are refused rather than merged, because choosing a winner is a musical decision."
+      alternatives_considered: "Section- or placement-scoped envelope key / per-section sub-envelope identities (rejected — Live has one lane; multiplies rows for it); make add_breakpoint delete-then-insert (rejected — changes an append-only mutator's contract); last-writer-wins over an overlap (rejected — the original defect at a narrower scale)."
+      date: "2026-09-23 (#243, wave-1 C11)"
 
   integrations:
     - decision: "Greenfield `hallucinote-mcp` v1.0 as the MCP layer (in-repo, replacing AbletonMCP fork)"

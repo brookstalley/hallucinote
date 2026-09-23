@@ -18,6 +18,7 @@ no hand-authored mutation shell." (Test consolidation, build-plan Chunk 4.)
 """
 from __future__ import annotations
 
+import json
 import pathlib
 import re
 
@@ -304,6 +305,62 @@ _OWNS_THE_DISTINCTION = (
 )
 
 
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+
+
+def _stale_sentences(text: str) -> list[tuple[int, str]]:
+    """``(line, sentence)`` for each stale pointer in ``text``.
+
+    Judged per SENTENCE, not per line or paragraph: prose here is hard-wrapped,
+    so a paragraph's lines are joined first (a blank line ends it), and then
+    only the sentence that names the command decides — a neighbouring sentence
+    about a first install must not exempt a stale mismatch pointer beside it.
+    The reported line is where the command sits.
+    """
+    found: list[tuple[int, str]] = []
+    lines = text.splitlines()
+    n = 0
+    while n < len(lines):
+        if not lines[n].strip():
+            n += 1
+            continue
+        start = n
+        while n < len(lines) and lines[n].strip():
+            n += 1
+        para_lines = lines[start:n]
+        para = " ".join(para_lines)
+        # char offset of each line's start inside the joined paragraph
+        offsets, pos = [], 0
+        for line in para_lines:
+            offsets.append(pos)
+            pos += len(line) + 1
+        cursor = 0
+        for sentence in _SENTENCE_END.split(para):
+            at = para.index(sentence, cursor)
+            cursor = at + len(sentence)
+            cmd = sentence.find("ableton-mcp-install")
+            if (cmd == -1 or "ableton-mode-switch" in sentence
+                    or not _REMEDIATION_WORDS.search(sentence)
+                    or _FIRST_INSTALL_CONTEXT.search(sentence)):
+                continue
+            char = at + cmd
+            line_idx = max(i for i, off in enumerate(offsets) if off <= char)
+            found.append((start + line_idx + 1, sentence.strip()))
+    return found
+
+
+_RELEASE_PLAN = re.compile(r"release-plan-v(\d+)\.(\d+)\.(\d+)\.md")
+
+
+def _is_shipped_release_plan(root: pathlib.Path, path: pathlib.Path) -> bool:
+    m = _RELEASE_PLAN.fullmatch(path.name)
+    manifest = root / ".claude-plugin" / "plugin.json"
+    if m is None or not manifest.is_file():
+        return False
+    shipped = tuple(int(x) for x in json.loads(manifest.read_text())["version"].split(".")[:3])
+    return tuple(int(x) for x in m.groups()) <= shipped
+
+
 def stale_install_remediations(root: pathlib.Path) -> list[str]:
     """Every guidance line that sends a version mismatch, a re-vendor or stale
     code to `/ableton-mcp-install` without naming `/ableton-mode-switch`."""
@@ -313,26 +370,16 @@ def stale_install_remediations(root: pathlib.Path) -> list[str]:
             rel = path.relative_to(root).as_posix()
             if ("/archive/" in rel or "__pycache__" in rel
                     or rel.startswith(_OWNS_THE_DISTINCTION)
-                    # a release plan is a dated record of that release's steps
-                    or path.name.startswith("release-plan-")):
+                    # a SHIPPED release's plan is a record of that release's
+                    # steps; a plan for one not yet shipped is current guidance
+                    or _is_shipped_release_plan(root, path)):
                 continue
-            lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
-            for n, line in enumerate(lines, 1):
-                if "ableton-mcp-install" not in line:
-                    continue
-                # Prose here is hard-wrapped, so the remediation word can sit on
-                # the line before or after the command: judge the neighbouring
-                # lines of the same paragraph (a blank line ends it).
-                window_lines = [line]
-                if n >= 2 and lines[n - 2].strip():
-                    window_lines.insert(0, lines[n - 2])
-                if n < len(lines) and lines[n].strip():
-                    window_lines.append(lines[n])
-                window = " ".join(window_lines)
-                if ("ableton-mode-switch" not in window
-                        and _REMEDIATION_WORDS.search(window)
-                        and not _FIRST_INSTALL_CONTEXT.search(window)):
-                    hits.append(f"{rel}:{n}: {line.strip()}")
+            hits.extend(
+                f"{rel}:{n}: {text}"
+                for n, text in _stale_sentences(
+                    path.read_text(encoding="utf-8", errors="ignore")
+                )
+            )
     return hits
 
 
@@ -348,12 +395,24 @@ def test_the_remediation_lock_catches_a_stale_pointer(tmp_path):
     docs.mkdir()
     (docs / "guide.md").write_text(
         "On a version mismatch, re-run `/ableton-mcp-install` and restart Live.\n"
-        "\n"
         "For a first install, run `/ableton-mcp-install`.\n",
         encoding="utf-8",
     )
     assert stale_install_remediations(tmp_path) == [
         "docs/guide.md:1: On a version mismatch, re-run `/ableton-mcp-install` and restart Live."
+    ]
+
+
+def test_a_plan_for_an_unshipped_release_is_guidance_not_a_record(tmp_path):
+    (tmp_path / ".claude-plugin").mkdir()
+    (tmp_path / ".claude-plugin" / "plugin.json").write_text('{"version": "1.9.0"}')
+    art = tmp_path / ".prawduct" / "artifacts"
+    art.mkdir(parents=True)
+    stale = "On a version mismatch, re-run `/ableton-mcp-install` and restart Live.\n"
+    (art / "release-plan-v1.9.0.md").write_text(stale)   # shipped: a record
+    (art / "release-plan-v1.10.0.md").write_text(stale)  # not yet: guidance
+    assert [h.split(":", 1)[0] for h in stale_install_remediations(tmp_path)] == [
+        ".prawduct/artifacts/release-plan-v1.10.0.md"
     ]
 
 

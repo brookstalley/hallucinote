@@ -53,6 +53,11 @@ both.
   "Hallucinote MCP listening on port …", and one `ableton_session` read and one
   push complete — the sweep reordered imports in `remote_script/` and the
   handlers, which only a real load exercises.
+- [ ] **Record the interpreter.** Note the Live build and Live's embedded
+  `sys.version` (e.g. via `ableton_probe`). The repo says "Live 12 embeds Python
+  3.11" in several places (`pyproject.toml`, the MCP README, the Remote Script
+  docstring), and until this box is ticked no Live build has been recorded
+  behind that claim.
 
 ---
 
@@ -84,6 +89,12 @@ and every handler are untouched. The staircase arrives over the existing
   whether the read's last point, at the clip's exact end, holds the ramp's end
   value or reads unset. Pull ignores that one sample either way, and a unit
   fake assumes it reads unset.
+- [ ] **The longest staircase writes inside Live's main-thread window.** Author a
+  ramp long enough to hit `MAX_STAIRCASE_STEPS` (1025 steps; e.g. a `linear` ride
+  across 64 bars in one clip), push, and time the `write_envelope` call. Pass = it
+  completes well inside the handler's 15 s main-thread window. The cap was sized
+  against wire payload size, not that window, so this is the first measurement
+  of the constraint that actually bounds it.
 - [ ] **A pull straight after the push changes nothing.** `/ableton-pull` with no
   edit in Live. Pass = the envelope reports no-op and `build.py`'s two authored
   breakpoints are still the DB's two `linear` rows, not seventeen `hold` ones.

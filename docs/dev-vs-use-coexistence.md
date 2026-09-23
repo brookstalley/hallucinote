@@ -80,13 +80,28 @@ change song builds. For dev sessions, editable is correct.
 
 ## The unavoidable boundary crossing — make it one command
 
-Switching activities still = re-vendor the Remote Script to the target worktree's
-fingerprint + restart Live. That sequence should be a single supported action, not an
-ad-hoc dance. A `dev-mode`/switch skill that (a) confirms which worktree's server is
-active, (b) re-vendors the matching Remote Script, (c) prints the "quit + reopen Live,
-then `/mcp`" steps + the current fingerprints — is the right tool, **but its design
-depends on the topology choice above**, so it's filed for sign-off, not built blind
-(backlog: the install cluster, alongside INS-3W8P).
+Switching activities still = re-vendor the Remote Script to the target checkout's
+fingerprint + restart Live. That is **`/hallucinote:ableton-mode-switch`**:
+
+1. it reads `ableton://server/info` and runs `switch-status`, which names the
+   checkout serving Live (its project root and git branch, or the marketplace
+   plugin), whether the vendored Remote Script matches it, and whether the
+   server's interpreter imports the engine from that same checkout;
+2. if the Remote Script differs, it re-vendors it with the existing
+   `install-remote-script --from-package-root … --require-server-version … --force`,
+   so there is no second vendor path; if it already matches, it re-vendors nothing;
+3. it hands you the two steps only you can do: quit Live fully (⌘Q) and reopen,
+   then `/mcp`.
+
+It works with Live open on macOS (the vendor is inert until Live restarts — see
+`docs/known-issues.md`), and when the server is not connected it says which axis
+is unknown instead of guessing from the shell's own copy.
+
+The tool reads the **running** server rather than a chosen topology, so it gives
+the same answer under two worktrees, marketplace + `--plugin-dir`, or anything
+else. The recommendation above stays a recommendation: nothing in the switch
+depends on it. What the switch cannot do is change which server is running —
+relaunching Claude Code with the `--plugin-dir` you want is still your step.
 
 ## What makes any topology safe regardless: INS-3W8P
 

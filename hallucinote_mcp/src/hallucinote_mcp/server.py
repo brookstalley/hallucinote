@@ -129,6 +129,10 @@ Resources (read via resources/read, no turn cost):
   ableton://guides/{getting-started,conventions,error-recovery,gaps}
   ableton://server/info               running server version + package_root (install)
 
+Setup skills: /ableton-mcp-install (first install), /ableton-mode-switch
+(re-vendor Live to THIS server after switching checkouts, or on a version
+mismatch; hands the user the Live restart + /mcp reconnect).
+
 Multi-step workflows live as Claude Code skills (skills/) — not
 MCP prompts — so the agent can invoke them directly. For ANY song
 work, read /song-workflow first — it is the lifecycle map. The arc:

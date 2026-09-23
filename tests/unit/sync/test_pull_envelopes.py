@@ -24,7 +24,6 @@ import pytest
 from hallucinote.db import init_db, mutations as M, queries as Q
 from hallucinote.sync import pull
 
-
 # ---------------------------------------------------------------------------
 # Fixtures — same shape as test_push_envelopes.py so planner symmetry is
 # trivially checkable side-by-side.

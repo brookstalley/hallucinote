@@ -49,13 +49,12 @@ Citation: Bello et al. (2005) "A Tutorial on Onset Detection in Music Signals".
 """
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import Mapping, Sequence
+from math import gcd
 
 import numpy as np
-
-from math import gcd
 
 from .onsets import (
     DEFAULT_MIN_ONSET_SEPARATION_BEATS,
@@ -203,7 +202,7 @@ def analyze_cross_rhythm_window(
     *,
     window_start_beat: float,
     bpm: float,
-    swing_ratios: "Mapping[str, float | None] | None" = None,
+    swing_ratios: Mapping[str, float | None] | None = None,
     min_onset_separation_beats: float = DEFAULT_MIN_ONSET_SEPARATION_BEATS,
 ) -> CrossRhythmResult:
     """Name each part's base pulse over a single window.
@@ -428,7 +427,7 @@ def analyze_polymeter_window(
 
 def _accent_cycle(
     onset_beats: np.ndarray, strengths: np.ndarray,
-) -> "tuple[float, float] | None":
+) -> tuple[float, float] | None:
     """Recover a part's cell length (beats) from its accent autocorrelation.
 
     Returns ``(cell_beats, ac_peak)`` or ``None``. Folds the per-onset accents
@@ -777,7 +776,7 @@ def _fundamental_cycle(counts: list[int]) -> list[int] | None:
 
 def _decode_grouping(
     onset_beats: np.ndarray, strengths: np.ndarray,
-) -> "tuple[tuple[int, ...], float, float] | None":
+) -> tuple[tuple[int, ...], float, float] | None:
     """Decode a repeating additive grouping from a part's onsets + accents.
 
     Returns ``(grouping, cycle_length_beats, consistency)`` or ``None``.

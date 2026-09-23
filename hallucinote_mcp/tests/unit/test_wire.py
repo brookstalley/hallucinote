@@ -22,7 +22,6 @@ from hallucinote_mcp.wire import (
     send_message,
 )
 
-
 # ---------- Shape ----------
 
 

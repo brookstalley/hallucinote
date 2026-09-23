@@ -81,6 +81,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .attribution import BANDS
+
 # The silence floor and the degenerate-case correlation decisions (a bit-exact
 # pair is +1; a constant channel against a moving one has no shared variation
 # and is 0) are settled once in the broadband lens. Re-deriving them here would

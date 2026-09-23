@@ -44,7 +44,6 @@ from ..handlers import automation as automation_handlers
 from ..handlers.automation import TARGET_KINDS as _TARGET_KINDS
 from ..schema import Action, ParamSpec, node_addr_spec, register
 
-
 _LOCATION_ENUM = ("session", "arrangement")
 _AXIS_ENUM = ("pitch", "pressure", "timbre")
 _VALUE_TYPE_ENUM = ("continuous", "enum")

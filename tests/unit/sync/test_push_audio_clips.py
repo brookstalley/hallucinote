@@ -27,7 +27,6 @@ import pytest
 from hallucinote.db import init_db, mutations as M, queries as Q
 from hallucinote.sync import push
 
-
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
@@ -920,8 +919,11 @@ def test_every_emitted_audio_call_validates_against_the_real_mcp_surface(
     call and let the dispatcher judge tool / action / param shape. Anything
     other than 'validated, needs Live' means the planner drifted from the wire.
     """
-    from hallucinote_mcp import schema, wire
-    from hallucinote_mcp import actions as _actions  # noqa: F401 — populates the registry
+    from hallucinote_mcp import (
+        actions as _actions,  # noqa: F401 — populates the registry
+        schema,
+        wire,
+    )
     from hallucinote_mcp.dispatcher import dispatch
 
     schema.register_help_actions()
@@ -1565,8 +1567,11 @@ def test_every_emitted_region_call_validates_against_the_real_mcp_surface(
     """The wire boundary for the new pass: a region write that the MCP's
     ``set_property`` would reject is a planner that drifted from the surface it
     is addressing."""
-    from hallucinote_mcp import schema, wire
-    from hallucinote_mcp import actions as _actions  # noqa: F401 — populates the registry
+    from hallucinote_mcp import (
+        actions as _actions,  # noqa: F401 — populates the registry
+        schema,
+        wire,
+    )
     from hallucinote_mcp.dispatcher import dispatch
 
     schema.register_help_actions()

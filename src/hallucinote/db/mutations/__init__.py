@@ -45,10 +45,10 @@ from __future__ import annotations
 # Shared infrastructure (id gen, event emit, MutatorResult, build-session
 # ContextVar machinery, module-level constants, transaction).
 from ._core import (
-    MutatorResult,
-    NoteDict,
     REQUEST_KINDS,
     REQUEST_OUTCOMES,
+    MutatorResult,
+    NoteDict,
     _current_build_session,
     _emit,
     _record_touch_if_session,
@@ -66,6 +66,9 @@ from .arrangement import (
     add_cue_point,
     remove_arrangement_clip,
     remove_cue_point,
+)
+from .audio import (
+    record_audio_capture,
 )
 from .build import (
     BuildSession,
@@ -100,9 +103,6 @@ from .devices import (
     set_chain_properties,
     set_device_parameter,
     set_device_sidechain,
-)
-from .audio import (
-    record_audio_capture,
 )
 from .links import (
     ABLETON_LINK_KINDS,
@@ -166,7 +166,6 @@ from .tracks import (
     set_track_mixer,
     set_track_routing,
 )
-
 
 __all__ = [
     # _core

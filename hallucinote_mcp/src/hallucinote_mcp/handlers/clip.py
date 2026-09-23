@@ -29,7 +29,8 @@ from __future__ import annotations
 
 import os
 from collections import Counter
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 
 from ..dispatcher import LiveContext
 from ._arrangement_latch import (
@@ -37,7 +38,6 @@ from ._arrangement_latch import (
     OVERRIDE_DESCRIPTION,
     is_overridden,
 )
-
 
 _LOCATION_ENUM = ("session", "arrangement")
 

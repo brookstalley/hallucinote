@@ -409,7 +409,7 @@ def _accented_pulse(period_beats, *, cell_beats, total_beats):
     — a part looping a ``cell_beats``-long cell, marked only by its accent."""
     n = int(total_beats / period_beats)
     beats = [i * period_beats for i in range(n)]
-    amps = [2.0 if abs((b % cell_beats)) < 1e-6 else 1.0 for b in beats]
+    amps = [2.0 if abs(b % cell_beats) < 1e-6 else 1.0 for b in beats]
     return onsets_at_beats(beats, bpm=BPM, total_beats=total_beats, amplitudes=amps)
 
 

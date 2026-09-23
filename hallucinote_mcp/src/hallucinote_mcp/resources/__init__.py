@@ -60,7 +60,6 @@ import json
 from pathlib import Path
 from typing import Any
 
-
 # Resource directory ships with the package; resolve relative to this file.
 _RESOURCES_DIR = Path(__file__).resolve().parent
 _GUIDES_DIR = _RESOURCES_DIR / "guides"

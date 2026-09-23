@@ -27,7 +27,9 @@ Polarity = Literal["carve", "vocode"]
 # The engine-side address of a reference node — the inverse of the wire
 # NodeAddr. ('minus', track_id) is "everything but this track": the mix minus
 # the target, so a sample is never carved against its own energy.
-NodeRef = Union[
+# A module-level alias is a runtime object built at import, so the `X | Y`
+# rewrite would swap typing.Union for types.UnionType — ruff marks that unsafe.
+NodeRef = Union[  # noqa: UP007
     tuple[Literal["track"], str],
     tuple[Literal["return"], str],
     tuple[Literal["master"]],

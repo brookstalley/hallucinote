@@ -172,7 +172,7 @@ def parse_docstring_layout(source: str) -> dict[str, int]:
     return out
 
 
-def _compare(table: dict[str, int], db_sections: dict[str, float]) -> "OverviewDrift":
+def _compare(table: dict[str, int], db_sections: dict[str, float]) -> OverviewDrift:
     """Set-difference the two, treating a differing start bar as `moved`."""
     missing = tuple(n for n in db_sections if n not in table)
     extra = tuple(n for n in table if n not in db_sections)
@@ -217,8 +217,8 @@ class FormDrift:
     must not mask the other. Falsey when neither has drifted.
     """
 
-    overview: "OverviewDrift | None" = None
-    docstring: "OverviewDrift | None" = None
+    overview: OverviewDrift | None = None
+    docstring: OverviewDrift | None = None
 
     def __bool__(self) -> bool:
         return bool(self.overview) or bool(self.docstring)
@@ -256,7 +256,7 @@ def detect_form_drift(
 
 def _detect_docstring_drift(
     conn: sqlite3.Connection, *, song_id: str, build_py_path: Path,
-) -> "OverviewDrift | None":
+) -> OverviewDrift | None:
     try:
         source = build_py_path.read_text()
     except OSError:

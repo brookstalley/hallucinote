@@ -18,8 +18,7 @@ import argparse
 import json
 import pathlib
 
-from .. import install_paths as P
-from .. import mcp_config as mc
+from .. import install_paths as P, mcp_config as mc
 
 
 def _default_settings_path() -> pathlib.Path:

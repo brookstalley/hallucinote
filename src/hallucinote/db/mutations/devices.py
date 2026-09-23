@@ -9,12 +9,11 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
-from typing import Any, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 from hallucinote.db import queries as Q
 from hallucinote.preset_query import normalize as _normalize_preset_query
-
-from .tracks import TRACK_KINDS
 
 from ._core import (
     E,
@@ -29,7 +28,7 @@ from ._core import (
     json,
     transaction,
 )
-
+from .tracks import TRACK_KINDS
 
 # ---------------------------------------------------------------------------
 # Mix: device chains, devices, parameters

@@ -35,16 +35,10 @@ import datetime as dt
 import json
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
-
-from .jobs import (
-    DEFAULT_STATUS_LONG_POLL_S,
-    JobRegistry,
-    default_registry,
-    spawn_daemon,
-)
+from typing import Any
 
 from ..analyzer import (
     AnalyzerInstance,
@@ -53,16 +47,22 @@ from ..analyzer import (
     ensure_analyzers_loaded,
     strip_analyzers,
 )
+from ..analyzer.osc import AnalyzerOSC
+
 # The canonical surface -> track_id spelling. Imported rather than re-spelled
 # inline so `mixer_state` rows and the per-surface capture entries they are
 # meant to join to cannot drift apart.
 from ..analyzer.setup import track_id_for_surface
-from ..analyzer.osc import AnalyzerOSC
 from ..analyzer.sidecar import OSCSidecar, shared_sidecar
 from ..dispatcher import LiveContext
-from ._transport import locate_start_position, require_playhead_within
 from ..handlers import device as device_handlers
-
+from ._transport import locate_start_position, require_playhead_within
+from .jobs import (
+    DEFAULT_STATUS_LONG_POLL_S,
+    JobRegistry,
+    default_registry,
+    spawn_daemon,
+)
 
 logger = logging.getLogger("hallucinote_mcp.render")
 
@@ -803,7 +803,7 @@ def render_handler(
         # Saved and restored after the capture stops (its own bout — like the
         # seek/play split, a transport-property write triggers a notification
         # cascade that must drain before the next Live touch).
-        original_loop: "bool | None" = None
+        original_loop: bool | None = None
         def _loop_off_on_main() -> None:
             nonlocal original_loop
             original_loop = bool(context.song.loop)
@@ -1290,7 +1290,7 @@ def render_status_handler(
 # --- internals -------------------------------------------------------
 
 
-def _restore_loop(context: LiveContext, original_loop: "bool | None") -> None:
+def _restore_loop(context: LiveContext, original_loop: bool | None) -> None:
     """Restore the transport loop toggle the render disabled for capture.
 
     No-op when ``original_loop`` is None (loop-off bout never ran — e.g. an

@@ -276,7 +276,7 @@ def _find(out: dict, track_id: str, metric: str) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def _write_analysis(dir_: "Path", name: str, *, db_seq: int | None) -> "Path":
+def _write_analysis(dir_: Path, name: str, *, db_seq: int | None) -> Path:
     import json
     dir_.mkdir(parents=True, exist_ok=True)
     payload = _report()

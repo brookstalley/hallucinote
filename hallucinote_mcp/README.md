@@ -82,7 +82,7 @@ pytest
 ```
 
 The package is split so the Remote Script side (which runs inside Ableton Live's
-embedded Python 3.7+ and has no access to PyPI) only depends on the standard
+embedded Python — 3.11 in Live 12 — and has no access to PyPI) only depends on the standard
 library. The FastMCP server side (which runs as a normal Python process) imports
 `mcp`. See `hallucinote_mcp/install_paths.py` for the file partition.
 

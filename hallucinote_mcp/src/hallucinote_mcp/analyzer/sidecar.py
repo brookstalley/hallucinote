@@ -42,9 +42,8 @@ import socket
 import struct
 import threading
 from collections import deque
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Iterable
-
 
 _DEFAULT_LISTEN_HOST = "127.0.0.1"
 _DEFAULT_LISTEN_PORT = 11221
@@ -271,7 +270,7 @@ class OSCSidecar:
                 break
             try:
                 packet, _addr = sock.recvfrom(4096)
-            except socket.timeout:
+            except TimeoutError:
                 continue
             except OSError:
                 # Socket closed under us — `stop()` did this; break cleanly.

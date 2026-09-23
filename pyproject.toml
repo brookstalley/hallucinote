@@ -83,9 +83,9 @@ where = ["src"]
 # --- lint (INF-2C4X) ------------------------------------------------------------
 # Pragmatic, high-signal ruleset: pyflakes (F) + the pycodestyle error classes
 # that catch real bugs (imports, statements, runtime errors), plus W and PLE
-# (Pylint errors), which the codebase is already clean on. Deliberately NOT
-# enforced: line length / formatting (no reformat crusade — existing code has
-# long doc-bearing lines) and import sorting.
+# (Pylint errors), which the codebase is already clean on, plus import sorting
+# (I001) and pyupgrade (UP). Deliberately NOT enforced: line length /
+# formatting (no reformat crusade — existing code has long doc-bearing lines).
 [tool.ruff]
 # Whole-repo lint (tests, tools, hooks, research drivers included) — same
 # breadth as `ruff check .` in CI.
@@ -99,20 +99,31 @@ select = [
     "F",   # pyflakes (unused/undefined names, f-strings, redefinitions)
     "W",   # pycodestyle warnings (already clean)
     "PLE", # pylint errors (already clean)
-    # I002 ONLY, not the whole `I` set. It mechanizes the
-    # "`from __future__ import annotations` on every module" norm
-    # (project-preferences.md, code-level norms), which sat Critic-owned behind a
-    # standing "promote to a ruff rule" note for long enough that five modules
-    # drifted without it — a rule cannot forget. Its sibling I001
-    # (unsorted-imports) is deliberately NOT enabled: it flags 248 files, and
-    # reordering them is a formatting-churn decision the owner deferred to its
-    # own chunk rather than smuggle into a maintenance sweep.
-    # JANITOR-2026-09 R3, 2026-09-08.
+    # I002 mechanizes the "`from __future__ import annotations` on every
+    # module" norm (project-preferences.md, code-level norms) — a rule cannot
+    # forget. JANITOR-2026-09 R3, 2026-09-08.
     "I002",
+    # I001 (grouped, sorted imports) and UP (PEP 604 unions, modern imports)
+    # mechanize the import and union halves of the preferences naming row.
+    # Enabled in one mechanical `ruff check --fix` commit (#487). The few sites
+    # where a rewrite would change a RUNTIME type object carry a reasoned
+    # per-site noqa rather than an ignore-list entry. The Live-vendored MCP
+    # package needs no lower target: Live 12 embeds Python 3.11, above the
+    # 3.10 floor requires-python already sets.
+    "I001",
+    "UP",
+    # The full `E` set stays off: every finding it adds is E501 line-too-long,
+    # none is autofixable, and a thousand hand-wrapped lines buy nothing a
+    # formatter would not own better. Line length is a formatter decision.
 ]
 
 [tool.ruff.lint.isort]
 required-imports = ["from __future__ import annotations"]
+# `tools/` (repo-root scripts) is imported as first-party by tests and scripts;
+# without this I001 files it with third-party packages.
+known-first-party = ["tools"]
+# Keep `from x import a as a, b as b` as one statement, not one per alias.
+combine-as-imports = true
 
 [tool.ruff.lint.per-file-ignores]
 # Package __init__ files are deliberate re-export surfaces (e.g.

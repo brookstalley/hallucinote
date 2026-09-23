@@ -123,22 +123,25 @@ last it conflicts with none.
 
 ### Phase 0 — integrator, solo, before any dispatch
 
-- [ ] **#487** — one mechanical, behaviour-free commit from `ruff check --fix` at a pinned
+- [x] **#487** — one mechanical, behaviour-free commit from `ruff check --fix` at a pinned
   version. The 3 non-autofixable sites get reasoned `noqa`, never an ignore widening. Keep it
-  clear of every behaviour change.
+  clear of every behaviour change. **Done 2026-09-23** (`a74e21fb`, reproduced byte-for-byte
+  from its parent). Only Live 12 is supported, and it embeds Python 3.11, so the package
+  vendored into Live needs no lower lint target than the repo's 3.10 floor. The re-vendor
+  check is queued in `operator-verification.md`.
 - [x] **`bar_ruler` and #237-A's column — already landed.** #496 and #237 shipped on their own
   branches, and they brought their registry entries with them: `bar_ruler` is on
   `arrangement_clips` / `cue_points` / `sections` in `db/schema.sql` with `_ADDED_COLUMNS`
   entries beside it in `db/connection.py`. Nothing to pre-land for C12, which is itself done.
-- [ ] **Registry pre-land**, one commit, for what is left: the
-  `BREAKPOINTS_REPLACED_IN_SPAN` event constant (#243), which is still absent from the tree;
-  and the version bump shared by #253 and #261. Columns land nullable and unused — no reader,
-  no writer, no behaviour change.
+- [x] **Registry pre-land** — `BREAKPOINTS_REPLACED_IN_SPAN` (#243) landed 2026-09-23,
+  registered and classified in the replay smoke test, with no emitter yet.
 
-  **Resolve the version reference before writing that commit.** This plan says
-  "the SCHEMA_VERSION bump", and there is no bare `SCHEMA_VERSION` in the DB layer to bump.
-  The two candidates are `SNAPSHOT_SCHEMA_VERSION` (`capture.py`) and `inventory.SCHEMA_VERSION`
-  — different surfaces with different readers. Decide which #253 and #261 actually share.
+  **The version bump was dropped from Phase 0, not deferred inside it.** The version #253
+  and #261 share is neither candidate this plan named: it is `SCHEMA_VERSION` in
+  `src/hallucinote/audio/report.py`. Pre-landing it is not behaviour-free, because
+  `compare.ensure_comparable` refuses to diff reports across versions, so every existing
+  report would stop being comparable with nothing having changed. It bumps with the first
+  chunk that changes the report schema. See the bump-owner rule below.
 
 ---
 
@@ -148,7 +151,11 @@ Merged ahead of the phase: **#498** capture-arm-order fix, so
 `hallucinote_mcp/.../handlers/render.py` is out of every delegate's diff.
 
 Ownership is **disjoint by construction** — every path appears in exactly one row, verified
-against the tree rather than assumed. A delegate that finds it needs a file owned by another
+against the tree rather than assumed. **Re-verified 2026-09-23** against `e2d5acbf`, 289
+commits after the first check. It was no longer disjoint, and three rows named the wrong
+files. The corrected rows and the collision rules are in
+*Ownership re-verification — 2026-09-23* below, and they win over this table where the two
+differ. A delegate that finds it needs a file owned by another
 row stops and reports instead of editing it.
 
 | Chunk | State | Items | Owns (exclusive) |
@@ -165,6 +172,44 @@ row stops and reports instead of editing it.
 | C10 | open | #239 | new `src/hallucinote/constraint/` package |
 | C11 | open | #243 | the envelope mutator under `src/hallucinote/db/mutations/`; the `BuildSession` collision guard |
 | C12 | **shipped elsewhere** | ~~#496 #237A~~ | — closed on their own branches before this plan merged |
+
+### Ownership re-verification — 2026-09-23
+
+No item has shipped: every issue's verifiable signal still reads as not done. Corrected
+rows:
+
+- **C4** owns `hallucinote_mcp/.../install_paths.py`, `cli/__main__.py`, new
+  `cli/switch_status.py`, `server.py` (the PRIMER only), the `ableton-mcp-install`,
+  `ableton-mode-switch` (new), `ableton-pull` and `song-workflow` skills, `docs/known-issues.md`,
+  `docs/dev-vs-use-coexistence.md` and `docs/skills.md`. `preflight.py` is not touched.
+- **C8** owns `src/hallucinote/audio/masking.py` (`_MUSICAL_REGIONS`, `_region_label`) and
+  `audio/bark.py`. The band labels were never in `levels.py` or `markdown_refs.py`.
+- **C10** also owns `src/hallucinote/arrangement.py`.
+- **C6** also owns `examples/punk-fate/` (one run moves to `measurements/`).
+- **Every delegate brief** must say that the MCP package runs inside Live 12 (Python 3.11)
+  and on the host (3.10+). It can use 3.10 features and nothing newer.
+- **#478** only imports `sample_authored_curve`, which already exists in
+  `sync/envelope_curve.py` (it landed with #479).
+
+Collision rules. Each file below is touched by two or more chunks; the rule says who
+writes it.
+
+- **`audio/report.py` — C8, C9, #261. Serialize C8 → C9, and C9 owns the one
+  `SCHEMA_VERSION` bump** to `"2"`. C8's ceiling field lands first under version 1; the
+  field is additive, and C9's bump covers the release. #261 (and #253 if it lands in the
+  same release) rides C9's bump rather than bumping again: two bumps orphan the reports
+  between them for nobody's benefit. `[DECISION: owner may veto — C9 was picked as bump
+  owner because it is the first schema-changing chunk to land.]`
+- **`server_side/analysis.py` — C9 substantive; C5 and C6 one-line comment fixes.** C9 owns
+  it. C5 and C6 put their comment edits in their reports, and the coordinator applies them
+  at merge.
+- **`docs/song-authoring-conventions.md` — C2, C3, C5, C6.** Coordinator-owned, like
+  `cli.py`. Each delegate returns its section's prose in its report, and the coordinator
+  places it. C6's rewrite of the retention section is the one exception, and it is C6's.
+- **`db/events.py`, `db/mutations/__init__.py` — C11, #261.** These are append-only.
+  #261 is sequenced after Phase 1, so this is not a live conflict.
+- **`audio/analyze.py` — C9, #261.** Different functions, and #261 lands later.
+- **`cli.py` — C2, C3, C6.** Coordinator-owned, as already planned.
 
 **C4 and C8 lost an item each, not a chunk.** #310 shipped in RELBLK-V19 and #503 on its own
 branch; the paths those rows own are still owned by them for the items that remain.
@@ -193,7 +238,7 @@ constraint is disk and integrator attention, not correctness.
 Nothing here was ticked by this plan. The two ticked boxes record work that shipped on
 other branches while the plan sat unmerged — they are closed, not delivered from here.
 
-- [ ] Phase 0 — #487 · registry pre-land (`bar_ruler` half already landed)
+- [x] Phase 0 — #487 · registry pre-land (event constant only; the version bump was dropped as not behaviour-free)
 - [x] #479 (dispatch first) — built and reviewed 2026-09-22 on `fix/479-envelope-staircase`, merged into the integration branch; three Live boxes pending in `operator-verification.md`
 - [x] C1 — shipped elsewhere · [ ] C2 · [ ] C3 · [ ] C4 (#311 #312) · [ ] C5 · [ ] C6
 - [ ] C7 · [ ] C8 (#502) · [ ] C9 · [ ] C10 · [ ] C11 · [x] C12 — shipped elsewhere

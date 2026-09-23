@@ -9,7 +9,7 @@ Volume values are in Live's normalized 0.0–1.0 range (matches
 """
 from __future__ import annotations
 
-from typing import Sequence
+from collections.abc import Sequence
 
 from hallucinote.generators.output import EnvelopeDict, GeneratorOutput
 

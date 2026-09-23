@@ -22,7 +22,11 @@ import numpy as np
 
 from hallucinote.audio.bark import aggregate_to_bands, bark_band_map
 from hallucinote.audio.sample_io import as_mono
-from hallucinote.audio.timbre import _band_flatness, _centroid_from_spectrum, _rolloff_hz
+from hallucinote.audio.timbre import (
+    _band_flatness,
+    _centroid_from_spectrum,
+    _rolloff_hz,
+)
 from hallucinote.features.types import FeatureStream
 
 # 2048 @ 48 kHz ≈ 43 ms — the frame the masking and timbre lenses share, so

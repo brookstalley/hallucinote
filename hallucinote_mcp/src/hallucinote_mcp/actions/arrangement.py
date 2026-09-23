@@ -22,7 +22,6 @@ from __future__ import annotations
 from ..handlers import arrangement as arrangement_handlers
 from ..schema import Action, ParamSpec, register
 
-
 _VIEW_ACTIONS = (
     "zoom_in", "zoom_out", "scroll_left", "scroll_right",
     "follow_on", "follow_off", "collapse_track", "expand_track",

@@ -7,4 +7,5 @@
 # wire-protocol epoch — bumping it per-release would force every Live user to
 # re-vendor the Remote Script.)
 from __future__ import annotations
+
 __version__ = "1.9.0"

@@ -38,17 +38,19 @@ allowlist is the audit trail of acknowledged gaps.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable
 
 import pytest
 
 from hallucinote.db import init_db, mutations as M
 from hallucinote.sync import push
 from hallucinote.sync.mcp_names import resolve
-
-from hallucinote_mcp import schema, wire
-from hallucinote_mcp import actions as _actions  # noqa: F401 — side-effect: populates schema._REGISTRY
+from hallucinote_mcp import (
+    actions as _actions,  # noqa: F401 — side-effect: populates schema._REGISTRY
+    schema,
+    wire,
+)
 from hallucinote_mcp.dispatcher import dispatch
 
 # Match `hallucinote_mcp.server.create_server` boot order: actions register

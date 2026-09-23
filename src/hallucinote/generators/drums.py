@@ -22,7 +22,8 @@ the loaded Drum Rack.
 """
 from __future__ import annotations
 
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 
 from hallucinote.generators.kit import Kit
 from hallucinote.generators.primitives import (

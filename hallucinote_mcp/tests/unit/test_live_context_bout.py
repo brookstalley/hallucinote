@@ -59,7 +59,8 @@ from __future__ import annotations
 
 import threading
 import time
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 import pytest
 
@@ -76,7 +77,6 @@ from hallucinote_mcp.remote_script.dispatch import LiveLiveContext
 from hallucinote_mcp.schema import Action, register
 from hallucinote_mcp.testing import isolated_actions
 from hallucinote_mcp.wire import WORK_ESCALATED_CODE, Request
-
 
 _SONG = object()
 _APPLICATION = object()
@@ -165,7 +165,7 @@ class _Occupier:
         except BaseException as exc:  # prawduct:allow prawduct/broad-except -- test harness must carry any thread-side error back to the assertion.
             self.error = exc
 
-    def __enter__(self) -> "_Occupier":
+    def __enter__(self) -> _Occupier:
         self._thread.start()
         assert self.entered.wait(timeout=5.0), "occupier never entered its bout"
         return self
@@ -459,7 +459,7 @@ def test_admission_wait_constant_is_two_seconds():
 # ---------------------------------------------------------------------------
 
 
-def _drain(wedged: "_WedgedScheduler") -> None:
+def _drain(wedged: _WedgedScheduler) -> None:
     """Let Live get around to the callbacks it has been sitting on."""
     wedged.unwedge()
     pending, wedged.pending = wedged.pending, []

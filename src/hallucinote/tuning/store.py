@@ -12,8 +12,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-from hallucinote.db import mutations as M
-from hallucinote.db import queries as Q
+from hallucinote.db import mutations as M, queries as Q
 
 from .cache import cache_ascl
 from .model import TuningData

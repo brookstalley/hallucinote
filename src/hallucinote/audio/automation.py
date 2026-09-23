@@ -40,8 +40,8 @@ never touches the DB.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Sequence
 
 import numpy as np
 
@@ -158,7 +158,7 @@ class DeclaredEnvelope:
         target_kind: str,
         parameter_path: str | None,
         breakpoints: Sequence[tuple[float, float]],
-    ) -> "DeclaredEnvelope":
+    ) -> DeclaredEnvelope:
         """Build from bare ``(beat, value)`` pairs, each an INSTANTANEOUS step.
 
         A bare pair carries no curve, and the only curve that means what a bare

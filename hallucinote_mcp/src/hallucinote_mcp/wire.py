@@ -17,9 +17,9 @@ from __future__ import annotations
 import json
 import socket as _socket  # noqa: F401  (used as a type hint target)
 import struct
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any, Iterable
-
+from typing import Any
 
 # Hallucinote-MCP listens on this port inside Live. Different from the legacy
 # fork's 9877 so both can coexist while a user migrates.
@@ -68,7 +68,7 @@ class Request:
         return out
 
     @classmethod
-    def from_dict(cls, obj: dict[str, Any]) -> "Request":
+    def from_dict(cls, obj: dict[str, Any]) -> Request:
         if not isinstance(obj, dict):
             raise ValueError(f"request must be a dict, got {type(obj).__name__}")
         tool = obj.get("tool")
@@ -422,7 +422,7 @@ def recv_message(sock: _socket.socket, timeout: float | None = None) -> dict[str
                 f"{_MAX_MESSAGE_BYTES}"
             )
         payload = _recv_exact(sock, length)
-    except _socket.timeout as exc:
+    except TimeoutError as exc:
         raise FrameError(f"socket read timed out after {timeout}s") from exc
     obj = json.loads(payload.decode("utf-8"))
     if not isinstance(obj, dict):

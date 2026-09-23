@@ -47,6 +47,13 @@ from typing import Any
 
 from hallucinote.db import mutations as M, queries as Q
 
+from ..envelope_curve import (
+    has_ramp,
+    holds_authored_curve,
+    is_flat_at,
+    wire_breakpoints,
+)
+
 # Cross-module address-resolution reuse: pull's per-envelope read addressing
 # mirrors push's per-envelope write addressing (covering session-clip lookup,
 # clip-local time translation). These helpers are direction-neutral, so they
@@ -54,24 +61,16 @@ from hallucinote.db import mutations as M, queries as Q
 # pull no longer reaches into push for them. Any change to the covering-placement
 # geometry applies to both halves automatically, keeping pull and push exactly
 # symmetric on routing semantics.
-from ..envelope_curve import (
-    has_ramp,
-    holds_authored_curve,
-    is_flat_at,
-    wire_breakpoints,
-)
 from ..geometry import (
     _envelope_beat_range,
     _resolve_envelope_session_clip,
 )
-
 from ._core import (
+    _FLOAT_EPS,
+    ApplyResult,
     PullCall,
     PullPlan,
-    ApplyResult,
-    _FLOAT_EPS,
 )
-
 
 # Time-match tolerance for envelope diff. read_envelope samples at
 # `resolution_beats` (default 1/96 beat); a step transition can land anywhere

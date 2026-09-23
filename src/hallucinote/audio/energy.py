@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import math
 import warnings
-from typing import Mapping, Sequence
+from collections.abc import Mapping, Sequence
 
 from scipy.stats import ConstantInputWarning, spearmanr
 
@@ -46,16 +46,16 @@ ONSET_DENSITY = "onset_density"
 SPECTRAL_CENTROID = "spectral_centroid"
 
 
-def _is_finite(x: "float | None") -> bool:
+def _is_finite(x: float | None) -> bool:
     return x is not None and not math.isnan(x) and not math.isinf(x)
 
 
 def realize_energy(
     declared: Sequence[SectionEnergy],
-    measured: Mapping[str, Mapping[float, "float | None"]],
+    measured: Mapping[str, Mapping[float, float | None]],
     *,
     surfacing_floor: float = 0.0,
-) -> "EnergyRealization | None":
+) -> EnergyRealization | None:
     """Compute the energy-realization read.
 
     ``declared`` is the energy-declared sections (NULL-energy already excluded by
@@ -84,7 +84,7 @@ def realize_energy(
 
     sections_ranked = sorted(declared, key=lambda s: s.start_beat)
 
-    correlate_rho: dict[str, "float | None"] = {}
+    correlate_rho: dict[str, float | None] = {}
     inversions: list[EnergyInversion] = []
     skipped: list[str] = []
 

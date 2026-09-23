@@ -24,8 +24,9 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
+from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     # Type-only: sqlite3 is FORBIDDEN as a top-level runtime import here —
@@ -35,6 +36,7 @@ if TYPE_CHECKING:
     import sqlite3
 
 from ..dispatcher import LiveContext  # noqa: F401  (used in type hints)
+
 # jobs.py lives in the FINGERPRINTED handlers/ set (it runs in BOTH processes —
 # render's worker uses it Live-side, analyze's uses it here server-side), so the
 # server-side analyze handlers reach UP into it. This is server_side → handlers,
@@ -71,6 +73,7 @@ try:
     from hallucinote.audio.levels import live_fader_gain
     from hallucinote.db import queries as Q
     from hallucinote.db.connection import init_db, resolve_db_path
+
     # The write half of the persisted-path contract — status.json is written
     # into the git-tracked analysis/ dir alongside the reports, so the path it
     # carries is anchored to the song dir, not to this machine.
@@ -79,16 +82,18 @@ try:
         portable_text,
         resolve_portable_path,
     )
-    from hallucinote.workspace import explain_unresolved_song
+
     # Reuse the canonical bar→beat converter the push planner uses — it walks
     # the song's time_signature_map so meter changes accumulate exactly. Both
     # section windows and tempo-map segments are positioned through it.
     from hallucinote.sync.push import _position_bar_to_beats
+
     # The canonical "newest take" ordering, shared with the retention sweep
     # (`hallucinote.takes`). The two MUST agree: a sweep that ordered takes
     # differently from this selector could delete the very take the next
     # analysis would have chosen.
     from hallucinote.takes import recency_key
+    from hallucinote.workspace import explain_unresolved_song
     _HAS_HALLUCINOTE = True
 except ImportError:  # pragma: no cover - exercised in Live's vendored env
     analyze_mix = None  # type: ignore[assignment]
@@ -119,6 +124,7 @@ except ImportError:  # pragma: no cover - exercised in Live's vendored env
 # keeps the convention sweep-safe — if the surface-ID format ever
 # changes, the analyzer module is the single point of update.
 from ..analyzer.setup import track_id_for_surface  # noqa: E402
+
 # The nested-rack descent cap, shared with the wire-side resolver so the
 # extract and `device_path` cannot disagree about how deep a rack may go.
 from ..handlers.device import DEVICE_PATH_DEPTH_CAP  # noqa: E402
@@ -280,8 +286,8 @@ def _existing_db_path(song_slug: str) -> Path:
 
 
 def _collect_declared_sends(
-    conn: "sqlite3.Connection", song_id: str,
-) -> list["DeclaredReverbSend"]:
+    conn: sqlite3.Connection, song_id: str,
+) -> list[DeclaredReverbSend]:
     """Lift DB-declared reverb-send intents into ``DeclaredReverbSend`` records
     for ``analyze_mix``, using an already-open connection.
 
@@ -331,8 +337,8 @@ _UNITY_WIDTH_DISPLAYS = frozenset({"100 %", "100%", "100.0 %", "100.0%", "100"})
 
 
 def _collect_declared_width_controls(
-    conn: "sqlite3.Connection", song_id: str,
-) -> list["DeclaredWidthControl"]:
+    conn: sqlite3.Connection, song_id: str,
+) -> list[DeclaredWidthControl]:
     """Lift dialled stereo-width device params into ``DeclaredWidthControl``.
 
     Mirrors ``_collect_declared_sends``: the DB is keyed by UUID, captures by
@@ -354,7 +360,7 @@ def _collect_declared_width_controls(
     """
     controls: list[DeclaredWidthControl] = []
 
-    def _collect(surface: "str | None", devices) -> None:
+    def _collect(surface: str | None, devices) -> None:
         if surface is None:
             return
         for device in devices:
@@ -390,8 +396,8 @@ def _collect_declared_width_controls(
 
 
 def _collect_declared_envelopes(
-    conn: "sqlite3.Connection", song_id: str,
-) -> list["DeclaredEnvelope"]:
+    conn: sqlite3.Connection, song_id: str,
+) -> list[DeclaredEnvelope]:
     """Lift DB automation envelopes into ``DeclaredEnvelope`` records for
     ``analyze_mix``, resolving each to the capture surface it's measured on.
 
@@ -417,7 +423,7 @@ def _collect_declared_envelopes(
     traversal across the segment before it, and windowing a ramp as a step is
     what made realized gestures read as unrealized.
     """
-    out: list["DeclaredEnvelope"] = []
+    out: list[DeclaredEnvelope] = []
     for env in Q.get_envelopes_for_song(conn, song_id):
         surface_id = _envelope_surface_id(conn, env)
         if surface_id is None:
@@ -448,8 +454,8 @@ def _collect_declared_envelopes(
 
 
 def _envelope_surface_id(
-    conn: "sqlite3.Connection", env: "sqlite3.Row",
-) -> "str | None":
+    conn: sqlite3.Connection, env: sqlite3.Row,
+) -> str | None:
     """Capture surface (``track:N`` / ``return:N``) an envelope is measured on,
     or None for kinds not verifiable from a captured surface."""
     kind = env["target_kind"]
@@ -472,7 +478,7 @@ def _envelope_surface_id(
     return None  # clip_cc / clip_pitch_bend / note_expression — not mix audio
 
 
-def _track_surface(conn: "sqlite3.Connection", track_id) -> "str | None":
+def _track_surface(conn: sqlite3.Connection, track_id) -> str | None:
     if not track_id:
         return None
     track = Q.get_track(conn, track_id)
@@ -481,7 +487,7 @@ def _track_surface(conn: "sqlite3.Connection", track_id) -> "str | None":
     return track_id_for_surface("track", int(track["track_index"]))
 
 
-def _return_surface(conn: "sqlite3.Connection", return_id) -> "str | None":
+def _return_surface(conn: sqlite3.Connection, return_id) -> str | None:
     if not return_id:
         return None
     ret = Q.get_return(conn, return_id)
@@ -491,7 +497,7 @@ def _return_surface(conn: "sqlite3.Connection", return_id) -> "str | None":
 
 
 def _collect_stem_gains(
-    conn: "sqlite3.Connection", song_id: str,
+    conn: sqlite3.Connection, song_id: str,
 ) -> dict[str, float]:
     """Per-track linear fader gain ({tracks.id: gain}) for mix-level masking.
 
@@ -517,7 +523,7 @@ def _collect_stem_gains(
 
 
 def _collect_master_fader_volume(
-    conn: "sqlite3.Connection", song_id: str,
+    conn: sqlite3.Connection, song_id: str,
 ) -> float | None:
     """The master track's normalized fader volume (0..1), for the report's
     DELIVERED (post-fader) true-peak.
@@ -536,8 +542,8 @@ def _collect_master_fader_volume(
 
 
 def _collect_sections(
-    conn: "sqlite3.Connection", song_id: str,
-) -> list["SectionWindow"]:
+    conn: sqlite3.Connection, song_id: str,
+) -> list[SectionWindow]:
     """Lift the song's ``sections`` table into beat-domain ``SectionWindow``
     records for ``analyze_mix``, using an already-open connection.
 
@@ -571,8 +577,8 @@ def _collect_sections(
 
 
 def _collect_declared_energy(
-    conn: "sqlite3.Connection", song_id: str,
-) -> list["SectionEnergy"]:
+    conn: sqlite3.Connection, song_id: str,
+) -> list[SectionEnergy]:
     """Lift the song's declared per-section ``energy`` (ARR-7M3D) into a list of
     ``SectionEnergy`` the energy-realization lens consumes, using an
     already-open connection.
@@ -604,8 +610,8 @@ def _collect_declared_energy(
 
 
 def _collect_tempo_map(
-    conn: "sqlite3.Connection", song_id: str,
-) -> list["TempoSegment"]:
+    conn: sqlite3.Connection, song_id: str,
+) -> list[TempoSegment]:
     """Read the song's ``tempo_map`` and lift it into beat-domain
     ``TempoSegment`` records for ``analyze_mix``, using an already-open
     connection.
@@ -641,8 +647,8 @@ def _collect_tempo_map(
 
 
 def _collect_declared_speech(
-    conn: "sqlite3.Connection", song_id: str, speech_track: str,
-) -> "DeclaredSpeech":
+    conn: sqlite3.Connection, song_id: str, speech_track: str,
+) -> DeclaredSpeech:
     """Lift the named dialogue track and its audio placements into a
     ``DeclaredSpeech`` for ``analyze_mix``, using an already-open connection.
 
@@ -1192,7 +1198,7 @@ def get_latest_report_handler(
 
 
 def _devices_with_nested(
-    conn: "sqlite3.Connection", devices, *, _depth: int = 0,
+    conn: sqlite3.Connection, devices, *, _depth: int = 0,
 ) -> list[dict[str, Any]]:
     """Flatten a device list, descending into nested rack chains (DEV-4X2N).
 
@@ -1248,7 +1254,7 @@ def _devices_with_nested(
     return out
 
 
-def _extract_song_structure(conn: "sqlite3.Connection", song_id: str) -> dict[str, Any]:
+def _extract_song_structure(conn: sqlite3.Connection, song_id: str) -> dict[str, Any]:
     """Assemble a raw structural dump of a song from the DB.
 
     This is the score-as-data tier the audio/compose analyzers can't see:

@@ -187,7 +187,7 @@ class Kit:
         *,
         name: str | None = None,
         device_id: str | None = None,
-    ) -> "Kit":
+    ) -> Kit:
         """Build a Kit from ``drum_pad_mappings``-shaped rows.
 
         The pure constructor: rows come from the caller, so a Kit is
@@ -214,7 +214,7 @@ class Kit:
         device_id: str,
         *,
         name: str | None = None,
-    ) -> "Kit":
+    ) -> Kit:
         """Build a Kit from the DB's ``drum_pad_mappings`` rows for ``device_id``.
 
         .. deprecated::
@@ -238,7 +238,7 @@ class Kit:
         *,
         name: str = "explicit",
         device_id: str | None = None,
-    ) -> "Kit":
+    ) -> Kit:
         """Build a Kit from a ``{canonical_name: midi_note}`` dict.
 
         The canonical names become synthetic chain names ("kick" → chain
@@ -254,7 +254,7 @@ class Kit:
         )
 
     @classmethod
-    def gm_default(cls) -> "Kit":
+    def gm_default(cls) -> Kit:
         """Return a Kit pre-populated with the General-MIDI pad layout."""
         return cls.from_dict(_GM_DEFAULTS, name="GM Default")
 

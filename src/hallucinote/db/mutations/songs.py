@@ -15,7 +15,6 @@ from ._core import (
     _uuid,
 )
 
-
 TIMING_MODES = frozenset({"native", "grid"})
 
 

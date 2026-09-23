@@ -1,8 +1,8 @@
 """Low-level musical building blocks shared across drum / bass / harmony generators."""
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from fractions import Fraction
-from typing import Mapping, Sequence
 
 # Per-part microtiming feel (W17-E). `feel` maps within-bar beat positions to
 # shifts in beats. {0.0: -0.01, 2.0: -0.015} = downbeat 10 ticks early, beat 3

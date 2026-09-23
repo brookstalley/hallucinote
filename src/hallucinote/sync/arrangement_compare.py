@@ -38,8 +38,9 @@ This module does no I/O and never touches Live — it is unit-testable in full.
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any, Iterable
+from typing import Any
 
 DEFAULT_EPS_BEATS = 1e-3
 DEFAULT_VEL_TOL = 1  # MIDI velocity units (0-127)

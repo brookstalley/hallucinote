@@ -10,8 +10,9 @@ The package stays free of DB and MCP imports so generators may import it.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Mapping, Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 import numpy as np
 
@@ -84,7 +85,7 @@ class FeatureStream:
     def __len__(self) -> int:
         return int(self.times_s.shape[0])
 
-    def to_beats(self, beat_map: BeatMap) -> "BeatStream":
+    def to_beats(self, beat_map: BeatMap) -> BeatStream:
         """Map the time axis through the clip's placement; values are untouched."""
         beats = np.asarray(
             [beat_map.seconds_to_beats(float(s)) for s in self.times_s], dtype=np.float64

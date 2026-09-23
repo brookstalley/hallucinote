@@ -264,7 +264,7 @@ def test_version_mismatch_refusal_refined_to_stale_server_hint(isolated_registry
     """A version-mismatch refusal whose ``code`` marks it as the handshake
     error gets its hint rewritten when the server's OWN process is the stale
     half — running fingerprint != on-disk fingerprint (MCP-8H4N)."""
-    from hallucinote_mcp.wire import Response, VERSION_MISMATCH_CODE
+    from hallucinote_mcp.wire import VERSION_MISMATCH_CODE, Response
 
     _register_set_tempo(isolated_registry)
     refusal = Response(
@@ -295,7 +295,7 @@ def test_version_mismatch_refusal_kept_when_server_process_current(isolated_regi
     """When the server process is current (running fp == on-disk fp), the
     refusal's original re-vendor hint is preserved — the override fires only
     when the server side is genuinely the stale half."""
-    from hallucinote_mcp.wire import Response, VERSION_MISMATCH_CODE
+    from hallucinote_mcp.wire import VERSION_MISMATCH_CODE, Response
 
     _register_set_tempo(isolated_registry)
     original_hint = "If the Remote Script side is stale: run /ableton-mcp-install ..."
@@ -424,8 +424,9 @@ def test_start_call_computes_default_output_dir_when_missing(
     """When output_dir is omitted, the server fills in
     ``<cwd>/songs/<slug>/captures/<utc-ts>/`` so the Remote Script
     never sees a relative path."""
-    import re
     import pathlib
+    import re
+
     from hallucinote_mcp.wire import Response
 
     monkeypatch.chdir(tmp_path)
@@ -817,8 +818,7 @@ def test_start_call_attaches_db_seq_from_song_db(tmp_path, monkeypatch):
     """AUD-4W7K: the server reads the song's latest audit-log seq at
     forward time and attaches it as db_seq — the render handler (inside
     Live's hallucinote-less env) just writes it into the manifest."""
-    from hallucinote.db import mutations as M
-    from hallucinote.db import queries as Q
+    from hallucinote.db import mutations as M, queries as Q
     from hallucinote.db.connection import init_db
     from hallucinote_mcp.wire import Response
 
@@ -913,6 +913,7 @@ def test_start_call_swallows_seq_read_errors(tmp_path, monkeypatch, caplog):
     """The waivered broad catch: a corrupt song DB logs a warning and
     degrades to no tag — a render is never blocked over provenance."""
     import logging
+
     from hallucinote_mcp.wire import Response
 
     db_path = tmp_path / "songs" / "demo" / "demo.db"
@@ -1251,6 +1252,7 @@ def test_render_default_finds_a_workspace_below_the_project_dir(
     """The defect: project dir above, `hallucinote.toml` below. Captures must
     land in the song's own workspace, not a fabricated `songs/<slug>/`."""
     import pathlib
+
     from hallucinote_mcp.wire import Response
 
     monkeypatch.delenv("HALLUCINOTE_SONGS_ROOT", raising=False)
@@ -1356,6 +1358,7 @@ def test_render_default_finds_the_sibling_songs_repo(proj, monkeypatch):
     explicit `output_dir`; `ableton_analysis` had no such escape hatch).
     """
     import pathlib
+
     from hallucinote_mcp.wire import Response
 
     monkeypatch.delenv("HALLUCINOTE_SONGS_ROOT", raising=False)

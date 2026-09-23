@@ -73,6 +73,9 @@ ENVELOPE_DELETED = "envelope_deleted"
 BREAKPOINT_ADDED = "breakpoint_added"
 BREAKPOINT_REMOVED = "breakpoint_removed"
 BREAKPOINTS_REPLACED = "breakpoints_replaced"
+# #243: a span-scoped replace — kept distinct from BREAKPOINTS_REPLACED so a
+# reader of that kind can still assume whole-timeline semantics.
+BREAKPOINTS_REPLACED_IN_SPAN = "breakpoints_replaced_in_span"
 # ENV-7G4K: a perform-routed arc was gesture-recorded into Live's
 # arrangement automation (sync-state, like ABLETON_LINK_SET).
 AUTOMATION_PERFORMED = "automation_performed"

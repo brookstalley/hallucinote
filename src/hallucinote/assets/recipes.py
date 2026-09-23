@@ -16,9 +16,9 @@ different honest file the user has not heard.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable
 
 from hallucinote.assets.derived import (
     BACKEND,

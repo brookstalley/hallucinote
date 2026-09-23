@@ -23,7 +23,6 @@ footprint than the deleted ``_CLASS_TO_DISPLAY`` table.
 """
 from __future__ import annotations
 
-
 # Live's rack display names → canonical browser root. Each rack lives in
 # exactly one category; restricting the load-by-name walk to that root
 # prevents cross-category collisions (W7-0).

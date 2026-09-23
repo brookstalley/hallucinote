@@ -7,8 +7,7 @@ chord_at, tiling coverage, voicing stays in MIDI range).
 from __future__ import annotations
 
 import pytest
-from hypothesis import given
-from hypothesis import strategies as st
+from hypothesis import given, strategies as st
 
 from hallucinote.theory.model import (
     QUALITIES,

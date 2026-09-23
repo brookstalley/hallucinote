@@ -34,8 +34,9 @@ import argparse
 import json
 import sqlite3
 import sys
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from hallucinote.capture import plan_track_reconciliation
 from hallucinote.db import queries as Q

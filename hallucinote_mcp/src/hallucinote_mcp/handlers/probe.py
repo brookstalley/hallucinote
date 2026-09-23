@@ -42,7 +42,6 @@ from typing import Any
 
 from ..dispatcher import LiveContext
 
-
 # Serialization caps — probes want breadth, not unbounded dumps. A Live set
 # can hold hundreds of tracks/clips; 100 elements is enough to see the shape
 # and the truncation flag says when there is more.

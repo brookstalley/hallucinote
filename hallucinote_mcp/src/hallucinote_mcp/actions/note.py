@@ -20,7 +20,6 @@ from __future__ import annotations
 from ..handlers import note as note_handlers
 from ..schema import Action, ParamSpec, register
 
-
 _LOCATION_ENUM = ("session", "arrangement")
 
 

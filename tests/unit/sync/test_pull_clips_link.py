@@ -23,7 +23,6 @@ from hallucinote.db.connection import transaction
 from hallucinote.sync import pull
 from hallucinote.sync.push.clips import plan_push_clip
 
-
 TRACK_AT = 5
 
 

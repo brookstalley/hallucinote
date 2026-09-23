@@ -22,8 +22,8 @@ from .setup import (
     ANALYZER_SIGNATURE,
     AnalyzerInstance,
     AnalyzerLayout,
-    StripResult,
     StrippedAnalyzer,
+    StripResult,
     ensure_analyzers_loaded,
     strip_analyzers,
 )

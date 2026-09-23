@@ -23,16 +23,16 @@ process) doesn't ImportError at Control Surface load time.
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 logger = logging.getLogger("hallucinote_mcp.provenance")
 
 
 try:
-    from hallucinote.db import mutations as M
-    from hallucinote.db import queries as Q
+    from hallucinote.db import mutations as M, queries as Q
     from hallucinote.db.connection import init_db, resolve_db_path
     _HAS_HALLUCINOTE_DB = True
 except ImportError:  # pragma: no cover - exercised in Live's vendored env

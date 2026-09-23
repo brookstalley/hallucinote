@@ -15,7 +15,6 @@ import pytest
 
 from hallucinote.db import init_db, mutations as M
 from hallucinote.markdown_refs import reindex_corpus
-
 from hallucinote.tools.song_context import (
     _has_negation,
     _related_by_tags,

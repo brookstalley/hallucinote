@@ -13,8 +13,7 @@ from __future__ import annotations
 
 import pytest
 
-from hallucinote.db import init_db, mutations as M, queries as Q
-from hallucinote.db import events as E
+from hallucinote.db import events as E, init_db, mutations as M, queries as Q
 from hallucinote.sync import push
 from hallucinote.sync.push._core import build_node_addr
 

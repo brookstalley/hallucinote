@@ -22,7 +22,7 @@ discipline applied: the literal-1/f metric lost to the robust one on the data.
 from __future__ import annotations
 
 import math
-from typing import Sequence
+from collections.abc import Sequence
 
 # Lag-1 autocorrelation at/above which a deviation series reads STRUCTURED
 # (correlated → human) rather than WHITE (uncorrelated → sloppy). The tests

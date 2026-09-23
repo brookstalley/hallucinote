@@ -17,10 +17,10 @@ from __future__ import annotations
 import pytest
 
 from hallucinote.capture import (
-    assemble_snapshot_via_probes,
-    replay_capture,
     _params_dialed_via_probe,
     _snapshot_param_entry,
+    assemble_snapshot_via_probes,
+    replay_capture,
 )
 from hallucinote.db import init_db, mutations as M, queries as Q
 from hallucinote.sync import push

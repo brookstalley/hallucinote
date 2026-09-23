@@ -7,8 +7,10 @@ from __future__ import annotations
 
 from _Framework.ControlSurface import ControlSurface  # type: ignore[import-not-found]
 
-from .. import actions as _actions  # noqa: F401 — side-effect: populate the Live-side schema registry
-from .. import schema
+from .. import (
+    actions as _actions,  # noqa: F401 — side-effect: populate the Live-side schema registry
+    schema,
+)
 from .dispatch import LiveLiveContext
 from .server import RemoteScriptServer
 
@@ -44,7 +46,7 @@ class HallucinoteControlSurface(ControlSurface):
         )
         self._server.start()
         self.show_message(
-            "Hallucinote MCP listening on port {}".format(self._server.port)
+            f"Hallucinote MCP listening on port {self._server.port}"
         )
 
     def disconnect(self):  # type: ignore[no-untyped-def]

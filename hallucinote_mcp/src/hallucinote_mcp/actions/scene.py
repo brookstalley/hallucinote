@@ -21,7 +21,6 @@ from __future__ import annotations
 from ..handlers import scene as scene_handlers
 from ..schema import Action, ParamSpec, register
 
-
 # ---------------------------------------------------------------------------
 # Help
 # ---------------------------------------------------------------------------

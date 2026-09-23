@@ -49,8 +49,9 @@ inside.
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Sequence
+from typing import Any
 
 import numpy as np
 
@@ -140,7 +141,7 @@ class AlignmentReport:
     # caller records why in ``skipped_analyses``. It lives here so this report
     # remains the ONE owner of the ``alignment`` wire block; assembling it at the
     # call site would define the shape half here and half there.
-    capture_span: "CaptureSpan | None" = None
+    capture_span: CaptureSpan | None = None
 
     def to_json_dict(self) -> dict[str, Any]:
         return {

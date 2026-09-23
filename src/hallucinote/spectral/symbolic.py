@@ -18,8 +18,9 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Protocol, Callable
+from typing import Protocol
 
 import numpy as np
 

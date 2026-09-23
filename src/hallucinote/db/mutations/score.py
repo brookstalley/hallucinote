@@ -21,7 +21,6 @@ from ._core import (
 )
 from .arrangement import DEFAULT_BAR_RULER, _validate_bar_ruler
 
-
 # ---------------------------------------------------------------------------
 # Score: sections
 # ---------------------------------------------------------------------------

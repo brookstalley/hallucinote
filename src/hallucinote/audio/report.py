@@ -183,16 +183,16 @@ class StemMetrics:
     # Standing timbre descriptors (AUD-8T3K). Optional + default ``None`` so
     # hand-built fixtures and pre-timbre baselines stay valid (AUD-2N6K
     # optional-field pattern); ``analyze_mix`` always populates it.
-    timbre: "TimbreMetrics | None" = None
+    timbre: TimbreMetrics | None = None
     # Standing stereo descriptors (STR-4C8N). Same optional-field pattern, same
     # reason: pre-stereo baselines and hand-built fixtures stay valid.
-    stereo: "StereoMetrics | None" = None
+    stereo: StereoMetrics | None = None
     # Where this surface sits across the stage and where its width lives, per
     # band. Sibling to `stereo` rather than a replacement: `stereo` is the
     # broadband correlation and mono-sum loss, and its own docstring names the
     # case it cannot see — a comb filter in the top over a mono low end averages
     # to something unremarkable. Same optional-field pattern as the two above.
-    imaging: "ImagingMetrics | None" = None
+    imaging: ImagingMetrics | None = None
 
     def __post_init__(self) -> None:
         if self.surface_kind not in _VALID_SURFACE_KINDS:
@@ -984,7 +984,7 @@ class MixReport:
     # fewer than 2 energy-declared sections remain after exclusions (Spearman
     # needs >= 2 ranks) — recorded with a skipped_analyses entry, never a
     # fabricated ρ. A ruler: ranked intensity vs intent + inversions, no verdict.
-    energy_realization: "EnergyRealization | None" = None
+    energy_realization: EnergyRealization | None = None
     # Capture-length audit, BOTH questions, serialized by AlignmentReport alone:
     # `method`/`common_length`/`max_drift_*`/`surfaces` are the per-surface trim
     # applied before analysis so the correction is visible, not silent
@@ -1004,20 +1004,20 @@ class MixReport:
     # an onset to the timing lens, a dropout reads as a dynamics move, so these
     # rows are the precondition for believing the numbers beside them. Empty
     # when the pass did not run — never silently absent.
-    integrity: list["SurfaceIntegrity"] = field(default_factory=list)
+    integrity: list[SurfaceIntegrity] = field(default_factory=list)
     # Pairwise phase relationships between surfaces. The only lens that sees two
     # surfaces destroying each other: `stereo` measures L/R within one surface
     # and masking measures magnitude overlap, so a kick and a sub cancelling, a
     # polarity-flipped stem, or an uncompensated plugin delay are invisible to
     # both. Read `lag_samples` together with `lag_correlation` — a lag with low
     # confidence is two parts sharing a downbeat, not a device delay.
-    phase_relations: list["PhaseRelation"] = field(default_factory=list)
+    phase_relations: list[PhaseRelation] = field(default_factory=list)
     # Do the captured stems, summed, reconstruct the captured master? The one
     # check that validates the capture SET rather than its members: every other
     # lens analyses the surfaces it was handed, and none asks whether that set
     # was complete. A residual is diagnostic evidence, not a verdict — a
     # nonlinear master chain produces one legitimately.
-    sum_reconciliation: "SumReconciliation | None" = None
+    sum_reconciliation: SumReconciliation | None = None
     compare_to: dict[str, Any] | None = None
     # Song audit-log seq the analyzed capture reflects (copied from
     # manifest.db_seq — AUD-4W7K). The key ``compare.resolve_baseline``
@@ -1205,7 +1205,7 @@ def _stem_to_dict(s: StemMetrics) -> dict[str, Any]:
     }
 
 
-def _integrity_to_dict(i: "SurfaceIntegrity") -> dict[str, Any]:
+def _integrity_to_dict(i: SurfaceIntegrity) -> dict[str, Any]:
     """Serialize one surface's render-integrity row.
 
     Event lists are capped upstream and the cap is recorded in ``checks_skipped``
@@ -1249,7 +1249,7 @@ def _integrity_to_dict(i: "SurfaceIntegrity") -> dict[str, Any]:
     }
 
 
-def _phase_to_dict(p: "PhaseRelation") -> dict[str, Any]:
+def _phase_to_dict(p: PhaseRelation) -> dict[str, Any]:
     """Serialize one pairwise phase relationship.
 
     ``lag_samples`` is meaningless without ``lag_correlation`` beside it — a
@@ -1273,7 +1273,7 @@ def _phase_to_dict(p: "PhaseRelation") -> dict[str, Any]:
     }
 
 
-def _reconciliation_to_dict(r: "SumReconciliation") -> dict[str, Any]:
+def _reconciliation_to_dict(r: SumReconciliation) -> dict[str, Any]:
     """Serialize the stem-sum-vs-master reconciliation.
 
     Band residuals share the broadband gain match, so a discrepancy large enough
@@ -1530,11 +1530,11 @@ def _finding_to_dict(f: Finding) -> dict[str, Any]:
     }
 
 
-def _section_energy_to_dict(s: "SectionEnergy") -> dict[str, Any]:
+def _section_energy_to_dict(s: SectionEnergy) -> dict[str, Any]:
     return {"start_beat": s.start_beat, "name": s.name, "energy": s.energy}
 
 
-def _energy_inversion_to_dict(i: "EnergyInversion") -> dict[str, Any]:
+def _energy_inversion_to_dict(i: EnergyInversion) -> dict[str, Any]:
     return {
         "higher_energy_start_beat": i.higher_energy_start_beat,
         "higher_energy_section": i.higher_energy_section,
@@ -1548,7 +1548,7 @@ def _energy_inversion_to_dict(i: "EnergyInversion") -> dict[str, Any]:
     }
 
 
-def _energy_realization_to_dict(e: "EnergyRealization") -> dict[str, Any]:
+def _energy_realization_to_dict(e: EnergyRealization) -> dict[str, Any]:
     """Serialize the energy-realization read. ``correlate_rho`` values are
     ``None``-or-finite by construction (the lens records ``None`` for an
     undefined ρ, never ``nan``) — emitted as JSON ``null``, never ``NaN``."""

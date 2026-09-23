@@ -40,7 +40,7 @@ Isolated here so a future pull that stores dB directly can bypass it.
 """
 from __future__ import annotations
 
-from typing import Mapping, Sequence
+from collections.abc import Mapping, Sequence
 
 import numpy as np
 

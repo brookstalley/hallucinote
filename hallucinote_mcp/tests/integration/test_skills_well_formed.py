@@ -13,7 +13,6 @@ import re
 
 import pytest
 
-
 # The repo's skills/ — three parents up from this test file:
 # tests/integration/test_skills_well_formed.py → tests/ → hallucinote_mcp/ → <repo>
 SKILLS_DIR = pathlib.Path(__file__).resolve().parents[3] / "skills"

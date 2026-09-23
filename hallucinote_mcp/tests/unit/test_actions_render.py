@@ -14,7 +14,6 @@ from hallucinote_mcp.handlers import render as render_handlers
 from hallucinote_mcp.handlers._transport import PlayheadPositionError
 from hallucinote_mcp.wire import Request
 
-
 # --- disposition: synchronous `render` action retired (MCP-9R3T) -----
 
 

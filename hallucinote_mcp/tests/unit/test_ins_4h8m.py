@@ -17,11 +17,8 @@ from __future__ import annotations
 import hashlib
 import pathlib
 
-
-from hallucinote_mcp import install_ops as ops
-from hallucinote_mcp import install_paths as P
+from hallucinote_mcp import install_ops as ops, install_paths as P
 from hallucinote_mcp.cli.preflight import _build_report
-
 
 # A fake ``.amxd`` whose bytes include a CRLF *and* a NUL — the exact content a
 # naive text-normalizing hash would corrupt or refuse. Proves the fingerprint

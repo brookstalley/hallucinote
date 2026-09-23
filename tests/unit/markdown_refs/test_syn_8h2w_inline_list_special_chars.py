@@ -17,7 +17,7 @@ from hallucinote.markdown_refs import (
 )
 
 
-def _round_trip(fm: dict) -> "tuple":
+def _round_trip(fm: dict) -> tuple:
     text = _serialize_markdown(fm, body="body text")
     parsed, _ = parse_frontmatter(text)
     return parsed

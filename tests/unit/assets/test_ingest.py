@@ -8,8 +8,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from hallucinote.assets import ingest as ingest_mod
-from hallucinote.assets import store
+from hallucinote.assets import ingest as ingest_mod, store
 from hallucinote.tools import asset_ingest
 
 NOTE = "the pilot's last transmission"

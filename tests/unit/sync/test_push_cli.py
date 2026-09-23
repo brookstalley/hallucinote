@@ -19,7 +19,6 @@ import pytest
 from hallucinote.db import init_db, mutations as M, queries as Q
 from hallucinote.sync import live_escalation, push, push_cli
 
-
 _LINK_FIELDS: dict[str, str] = {
     "track": "track_index",
     "return": "return_index",
@@ -2871,6 +2870,7 @@ def _shortfall_journal(song_dir, name="track-3.json"):
     """A journal left by a rebuild that FINISHED and rebound its links, with
     some captured values unrestored — the #538 shortfall state."""
     import json
+
     from hallucinote.sync import chain_rebuild
     d = song_dir / ".rebuild"
     d.mkdir(exist_ok=True)
@@ -2935,6 +2935,7 @@ def test_cli_execute_still_refuses_a_mid_flight_journal_beside_a_shortfall(
     )
     _shortfall_journal(tmp_path, "track-3.json")
     import json
+
     from hallucinote.sync import chain_rebuild
     (tmp_path / ".rebuild" / "track-5.json").write_text(json.dumps({
         "version": chain_rebuild.JOURNAL_VERSION,

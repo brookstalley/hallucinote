@@ -42,7 +42,6 @@ from hallucinote_mcp.dispatcher import dispatch
 from hallucinote_mcp.testing import isolated_actions
 from hallucinote_mcp.wire import Request
 
-
 # ---------------------------------------------------------------------------
 # Static cross-check: live_state_lock takers must be runs_on_worker=True
 # ---------------------------------------------------------------------------
@@ -213,7 +212,7 @@ class _SimulatedLiveCtx:
         self._main_thread.join(timeout=2.0)
 
     @property
-    def song(self) -> "_SimulatedSong":
+    def song(self) -> _SimulatedSong:
         return self._song
 
     @property

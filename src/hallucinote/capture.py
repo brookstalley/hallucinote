@@ -78,13 +78,15 @@ import re
 import sqlite3
 import warnings
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field as _dc_field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 from hallucinote.analyzer_identity import is_analyzer_device
 from hallucinote.db import mutations as M, queries as Q
+
 # The two track-row operations replay needs that the package's flat namespace
 # does not re-export yet — imported from the submodule the way `db.mutations`
 # submodules import each other.
@@ -92,8 +94,7 @@ from hallucinote.db.mutations.tracks import (
     describe_track_deletion,
     reindex_tracks,
 )
-from hallucinote.paths import audio_file_ref
-from hallucinote.return_naming import normalize_live_return_name
+
 # One definition of what Live's default scaffold IS, read by both sides that
 # have to recognize it — capture (exclude it from the snapshot) and the push
 # cleanup planner (offer to delete it) — so the two can never disagree.
@@ -101,6 +102,8 @@ from hallucinote.default_scaffold import (
     CANONICAL_DEFAULT_SCAFFOLD_RETURN_DEVICES,
     CANONICAL_DEFAULT_SCAFFOLD_TRACK_NAMES,
 )
+from hallucinote.paths import audio_file_ref
+from hallucinote.return_naming import normalize_live_return_name
 
 # SNP-8R4K chunk 2 — snapshot schema version stamped on every compiled snapshot
 # (`compile_snapshot`) and asserted by the at-rest cleanup (`migrate_snapshot`).

@@ -375,7 +375,7 @@ def _cmd_execute(args: argparse.Namespace) -> int:
     plan = planner(conn, song_id=song_id, session_id=args.session_id)
     results = _execute_plan_via_mcp(plan)
 
-    def _open_apply_close() -> tuple[str, "pull.ApplyResult"]:
+    def _open_apply_close() -> tuple[str, pull.ApplyResult]:
         request_id = M.create_request(
             conn,
             actor="sync",
@@ -419,7 +419,7 @@ def _cmd_execute(args: argparse.Namespace) -> int:
         # Open an outer transaction whose unconditional rollback covers the
         # request row, the apply mutations, and the close-request update.
         # The diff still surfaces via `applied` (computed before rollback).
-        holder: list[tuple[str, "pull.ApplyResult"]] = []
+        holder: list[tuple[str, pull.ApplyResult]] = []
         try:
             with transaction(conn):
                 holder.append(_open_apply_close())

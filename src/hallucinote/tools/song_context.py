@@ -21,10 +21,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from hallucinote.db.connection import init_db
 from hallucinote.db import queries as Q
+from hallucinote.db.connection import init_db
 from hallucinote.markdown_refs import reindex_corpus
-
 
 # Tokens that signal a constraint or avoidance — when a row mentions them,
 # the row's intent is "don't do X" rather than "do X." Surfaced in

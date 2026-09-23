@@ -26,7 +26,8 @@ Stdlib only; it reports, it never edits a note.
 """
 from __future__ import annotations
 
-from typing import Any, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 from hallucinote.melody.contour import ContourShape, apex, contour_shape
 

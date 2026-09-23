@@ -30,7 +30,6 @@ from __future__ import annotations
 from ..handlers import render as render_handlers
 from ..schema import Action, ParamSpec, register
 
-
 register(
     Action(
         tool="ableton_render",

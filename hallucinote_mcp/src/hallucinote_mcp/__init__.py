@@ -96,7 +96,7 @@ def _compute_content_fingerprint(pkg_root: Path | None = None) -> str:
     return hasher.hexdigest()[:12]
 
 
-def hash_path_into(hasher: "hashlib._Hash", path: Path, rel: str) -> None:
+def hash_path_into(hasher: hashlib._Hash, path: Path, rel: str) -> None:
     """Mix one file's path + content into the running hash.
 
     Public because it is the *shared* normalization: the hard wire-shape
@@ -211,8 +211,9 @@ def stale_server_process_hint(
 
 
 # Re-export the tool registry constants for convenience.
-from . import schema as schema  # noqa: F401, E402  (import after __version__ to avoid cycle)
-
+from . import (  # noqa: E402  (import after __version__ to avoid cycle)
+    schema as schema,  # noqa: F401
+)
 
 __all__ = [
     "__version__",

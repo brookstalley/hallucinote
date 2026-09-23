@@ -14,11 +14,9 @@ import sqlite3
 
 import pytest
 
-from hallucinote.db import init_db, mutations as M
-from hallucinote.db import events as E
+from hallucinote.db import events as E, init_db, mutations as M
 from hallucinote.db.connection import _TRANSACTION_DEPTH, connect, transaction
-from hallucinote.db.mutations import tracks as tracks_mod
-from hallucinote.db.mutations import notes as notes_mod
+from hallucinote.db.mutations import notes as notes_mod, tracks as tracks_mod
 
 
 @pytest.fixture

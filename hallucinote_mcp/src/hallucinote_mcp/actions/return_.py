@@ -12,7 +12,6 @@ from __future__ import annotations
 from ..handlers import return_ as return_handlers
 from ..schema import Action, ParamSpec, register
 
-
 # ---------------------------------------------------------------------------
 # Help
 # ---------------------------------------------------------------------------

@@ -30,9 +30,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from hallucinote.db import init_db
-from hallucinote.db import mutations as M
-from hallucinote.db import queries as Q
+from hallucinote.db import init_db, mutations as M, queries as Q
 from hallucinote.db.connection import resolve_db_path
 from hallucinote.sync.push.tuning_notice import reload_instruction
 

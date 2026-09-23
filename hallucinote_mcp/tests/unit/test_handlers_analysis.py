@@ -25,7 +25,6 @@ from hallucinote_mcp.server_side.analysis import ANALYSIS_STATUS_FILENAME
 # test_analyze_handler_writes_nothing_publishable_into_the_tracked_tree.
 from tools.tour_transcript import FORBIDDEN
 
-
 SAMPLE_RATE = 48_000
 
 

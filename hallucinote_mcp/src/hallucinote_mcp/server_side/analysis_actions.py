@@ -19,9 +19,8 @@ DB only, never the Live API.
 """
 from __future__ import annotations
 
-from . import analysis as analysis_handlers
 from ..schema import Action, ParamSpec, register
-
+from . import analysis as analysis_handlers
 
 register(
     Action(

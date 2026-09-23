@@ -17,13 +17,12 @@ import threading
 import pytest
 
 from hallucinote_mcp.dispatcher import dispatch
+from hallucinote_mcp.handlers.jobs import JobRegistry
 from hallucinote_mcp.server_side.analysis import (
     analyze_start_handler,
     analyze_status_handler,
 )
-from hallucinote_mcp.handlers.jobs import JobRegistry
 from hallucinote_mcp.wire import Request
-
 
 # ---- seams -----------------------------------------------------------
 

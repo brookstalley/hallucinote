@@ -13,11 +13,10 @@ Threading discipline:
 """
 from __future__ import annotations
 
+import dataclasses
 import socket
 import threading
-from typing import Callable
-
-import dataclasses
+from collections.abc import Callable
 
 from .. import __version__, wire
 from ..dispatcher import LiveContext, dispatch
@@ -28,7 +27,6 @@ from ..wire import (
     Request,
     check_version_compat_with_override,
 )
-
 
 LogFn = Callable[[str], None]
 
@@ -87,7 +85,7 @@ class RemoteScriptServer:
         while self._running and self._sock is not None:
             try:
                 client, addr = self._sock.accept()
-            except socket.timeout:
+            except TimeoutError:
                 continue
             except OSError:
                 # Socket closed under us during shutdown.

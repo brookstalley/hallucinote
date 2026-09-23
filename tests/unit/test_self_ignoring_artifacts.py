@@ -18,7 +18,6 @@ from hallucinote.paths import (
     self_ignore_files,
 )
 
-
 # --- self_ignore_dir: whole-directory output (captures/) --------------------
 
 

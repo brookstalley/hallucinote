@@ -63,8 +63,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from hallucinote.db import init_db, mutations as M, queries as Q, resolve_db_path
 from hallucinote import paths
+from hallucinote.db import init_db, mutations as M, queries as Q, resolve_db_path
 from hallucinote.sync import (
     chain_rebuild,
     live_escalation,
@@ -727,7 +727,7 @@ def _vendored_remote_script_pkg() -> str:
     return str(install_dir / "hallucinote_mcp")
 
 
-def _version_mismatch_recovery(result: "push_execute.ExecuteResult") -> str | None:
+def _version_mismatch_recovery(result: push_execute.ExecuteResult) -> str | None:
     """SYN-5C3J: teach the recovery that actually clears an engine↔Remote-Script
     version mismatch.
 

@@ -43,7 +43,6 @@ from hallucinote_mcp.handlers.automation import (
 from hallucinote_mcp.testing import isolated_actions
 from hallucinote_mcp.wire import Request
 
-
 # ---------------------------------------------------------------------------
 # Fakes
 # ---------------------------------------------------------------------------
@@ -1583,7 +1582,7 @@ class _JumpableCue:
     """A Live CuePoint. ``jump()`` is the only surface that moves the start
     playing position, which is the whole reason a locate is a cue jump."""
 
-    def __init__(self, song: "FakeStartPositionSong", time_: float):
+    def __init__(self, song: FakeStartPositionSong, time_: float):
         self._song = song
         self.time = float(time_)
         self.name = ""

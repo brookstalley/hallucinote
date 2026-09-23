@@ -23,7 +23,6 @@ from hallucinote_mcp.server import _annotated_param_type, create_server
 from hallucinote_mcp.testing import isolated_actions
 from hallucinote_mcp.wire import Request
 
-
 # ---------- Fakes ----------
 
 

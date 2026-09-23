@@ -23,7 +23,6 @@ from typing import Any
 from ..dispatcher import LiveContext
 from .clip import _resolve_clip
 
-
 _GAP_4_WRITE_HINT = (
     "ableton_note write operations (add / update / delete) are still "
     "blocked by gap #4 — Live's surgical note-write surface hasn't been "

@@ -11,7 +11,6 @@ from contextlib import redirect_stderr, redirect_stdout
 import pytest
 
 from hallucinote.db import init_db, mutations as M
-
 from hallucinote.tools.decisions_cli import main as decisions_main
 
 

@@ -45,8 +45,8 @@ offset). Constants are literature defaults, calibrated against the corpus.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Sequence
 
 import numpy as np
 
@@ -177,7 +177,7 @@ def _ordered_pairs(
     order: list[str],
     powers: dict[str, np.ndarray],
     excitations: dict[str, np.ndarray],
-    bark: "BarkMap",
+    bark: BarkMap,
     *,
     masking_offset_db: float,
     gate_db: float,
@@ -204,7 +204,7 @@ def _bed_masking(
     order: list[str],
     powers: dict[str, np.ndarray],
     excitations: dict[str, np.ndarray],
-    bark: "BarkMap",
+    bark: BarkMap,
     *,
     masking_offset_db: float,
     gate_db: float,
@@ -228,7 +228,7 @@ def _masked_fraction(
     maskee_power: np.ndarray,
     gate_db: float,
     masking_offset_db: float,
-    bark: "BarkMap",
+    bark: BarkMap,
 ) -> tuple[float, str, tuple[float, float]]:
     """Fraction of the maskee's energized tiles the masker covers, + where.
 

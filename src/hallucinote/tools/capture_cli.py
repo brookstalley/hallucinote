@@ -67,7 +67,6 @@ import json
 import sys
 from pathlib import Path
 
-
 from hallucinote.capture import (
     SNAPSHOT_SCHEMA_VERSION,
     capture_plan,

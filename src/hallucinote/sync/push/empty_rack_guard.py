@@ -48,7 +48,8 @@ unit-tests with a fake probe + plain call objects.
 """
 from __future__ import annotations
 
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 
 def _dependent_address(node: Any) -> tuple[Any, int] | None:

@@ -15,7 +15,8 @@ import functools
 import json
 import sqlite3
 import uuid
-from typing import TYPE_CHECKING, Any, Callable, TypeVar
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from hallucinote.db import events as E
 from hallucinote.db.connection import transaction
@@ -89,7 +90,7 @@ class MutatorResult(str):
 
     kind: str
 
-    def __new__(cls, id_: str, kind: str) -> "MutatorResult":
+    def __new__(cls, id_: str, kind: str) -> MutatorResult:
         if kind not in {"created", "updated", "unchanged"}:
             raise ValueError(f"invalid MutatorResult.kind {kind!r}")
         instance = super().__new__(cls, id_)
@@ -102,7 +103,7 @@ class MutatorResult(str):
 
 # ContextVar for build-session injection. Default None means "not inside a
 # build session." Set by `build_session.__enter__`, reset by `__exit__`.
-_current_build_session: contextvars.ContextVar["BuildSession | None"] = (
+_current_build_session: contextvars.ContextVar[BuildSession | None] = (
     contextvars.ContextVar("_current_build_session", default=None)
 )
 

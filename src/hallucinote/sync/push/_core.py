@@ -7,17 +7,18 @@ acyclic. Domain submodules import from here, never the reverse.
 from __future__ import annotations
 
 import sqlite3
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass, field
 from typing import Any
+
+from ..envelope_curve import wire_breakpoints
 
 # Re-exported (redundant aliases): the geometry helpers lived in the original
 # push.py, and the package __init__ + domain submodules still import them from
 # here — part of the preserved public surface of the push.py split.
-from ..envelope_curve import wire_breakpoints
 from ..geometry import (
     _meter_at_bar as _meter_at_bar,
-    _split_bar as _split_bar,
     _position_bar_to_beats as _position_bar_to_beats,
+    _split_bar as _split_bar,
     uniform_bar_math_divergences as uniform_bar_math_divergences,
 )
 
@@ -109,7 +110,7 @@ class PushPlan:
         self.blocked_reasons.append(msg)
         self.alerts.append(msg)
 
-    def absorb(self, sub: "PushPlan", *, note_prefix: str | None = None) -> None:
+    def absorb(self, sub: PushPlan, *, note_prefix: str | None = None) -> None:
         """Merge a sub-plan into this one, channel by channel, without
         double-counting.
 

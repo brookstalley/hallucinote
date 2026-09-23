@@ -48,7 +48,6 @@ from ..node_features import MATRIX_RESOURCE_URI
 from ._routing import resolve_routing_write, routing_surface_fields
 from .display_value import canonical_unit_echo, resolve_continuous_write
 
-
 _PARENT_KINDS = ("track", "return", "master")
 
 # Master-strip addressing uses index 0 as a sentinel — there is exactly one

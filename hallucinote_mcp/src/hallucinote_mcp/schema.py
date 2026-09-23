@@ -8,9 +8,9 @@ leaves it empty.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable, Literal
-
+from typing import Any, Literal
 
 # The unified tools. Stable surface — never rename, only alias.
 TOOLS: tuple[str, ...] = (

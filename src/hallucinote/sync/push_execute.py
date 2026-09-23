@@ -27,15 +27,16 @@ import json
 import logging
 import os
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
-from hallucinote.db import mutations as M
-from hallucinote.db import queries as Q
+from hallucinote.db import mutations as M, queries as Q
 from hallucinote.paths import SONG_DIR_IGNORED_FILES, self_ignore_files
 from hallucinote.sync import push
+
 # MCP-7J2Q: an escalated main-thread call is not a failure and not a
 # success. Shared with chain_rebuild — the wire contract has more than one
 # consumer, and only one of them knowing it is how a destructive sequence
@@ -889,7 +890,9 @@ def execute_push(
     # errors from planner contract drift) propagates so the failure mode
     # surfaces honestly instead of mislabeling as 'connection lost'.
     try:
-        from hallucinote_mcp.client import LiveConnectionError as _LiveConnectionError  # type: ignore[import-not-found]
+        from hallucinote_mcp.client import (
+            LiveConnectionError as _LiveConnectionError,  # type: ignore[import-not-found]
+        )
         _CONNECTION_EXCS: tuple[type[BaseException], ...] = (_LiveConnectionError, OSError)
     except ImportError:
         _CONNECTION_EXCS = (OSError,)
@@ -1609,9 +1612,9 @@ def execute_push(
         if phase_name != "devices":
             return True
         from hallucinote.sync.device_chain_verify import (
+            CHAIN_PROBE_FAILED,
             DeviceChainIntegrityError,
             assert_device_chains_materialized,
-            CHAIN_PROBE_FAILED,
         )
         try:
             report = assert_device_chains_materialized(

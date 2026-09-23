@@ -7,7 +7,6 @@ import pytest
 
 from hallucinote.tempo import to_live_bpm
 
-
 # ---------- canonical canary case ----------
 
 

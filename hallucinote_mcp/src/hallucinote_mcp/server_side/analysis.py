@@ -620,19 +620,19 @@ def _collect_tempo_map(
     song-absolute beat via ``_position_bar_to_beats`` (the same exact meter
     walk ``_collect_sections`` uses), giving ``analyze_mix`` the variable-tempo
     map it needs for accurate beat→sample windowing. Empty list when the song
-    has no tempo_map rows — ``analyze_mix`` then falls back to the constant-
-    tempo linear map (calibrated to the audio duration), so this is a safe
-    no-op, not a silent drop of required data.
+    has no tempo_map rows. For beat→sample windowing ``analyze_mix`` then falls
+    back to the constant-tempo linear map (calibrated to the audio duration),
+    which degrades gracefully. The capture-span lens does NOT: without tempo
+    evidence it declines outright, so an empty map is a recorded skip there,
+    not a no-op.
 
     Caveat: this feeds the analyzer the *declared* tempo_map. It assumes the
-    render honored it. Today the push layer materializes only the bar-1 tempo
-    (the non-bar-1-tempo gap — tracker ids ``TMP-7B3X`` / ``TMP-4J6Q`` /
-    ``TMP-5K1R``), so a song that
-    declares variable tempo currently renders at one tempo — for that song the
-    declared changes aren't in the audio and ``BeatSampleMap`` documents how
-    that can be less accurate than the linear fallback. Harmless for the
-    constant-tempo songs that are all push can render today (byte-identical),
-    and correct once variable-tempo rendering lands.
+    render honored it. Push materializes only the bar-1 tempo on the
+    arrangement (tracker #321); per-scene tempo (#259) affects session-view
+    scene launches only, never a render. So a song that declares variable
+    tempo renders at one tempo, the declared changes aren't in the audio, and
+    ``BeatSampleMap`` documents how that can be less accurate than the linear
+    fallback. Harmless for constant-tempo songs (byte-identical).
     """
     tempo_rows = Q.get_tempo_map(conn, song_id)
     ts_points = Q.get_time_signature_map(conn, song_id)

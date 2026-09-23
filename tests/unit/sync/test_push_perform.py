@@ -1143,6 +1143,24 @@ def test_the_roll_up_states_the_handlers_verdict_not_a_proxy_for_it():
     )
 
 
+def test_the_roll_up_says_diverged_when_the_read_back_disagrees():
+    """#478: a recorded arc whose --verify-perform read-back left the authored
+    band is not "recorded, NOT FINGERPRINTED" on the summary line: it is the
+    wrong ride, and the line must say so as plainly as the blocked reason."""
+    from hallucinote.sync.push.plan import _describe_arc_outcome
+
+    arc = {
+        "arc_id": "e1", "span_beats": [96.0, 104.0],
+        "updates_written": 27, "outcome": "recorded",
+        "verification": {"verdict": "diverged", "detail": "off-curve at 100"},
+    }
+    line = _describe_arc_outcome(arc, fingerprinted=False)
+    assert "DIVERGED" in line
+    assert "NOT FINGERPRINTED" not in line
+    arc["verification"]["verdict"] = "verified"
+    assert "DIVERGED" not in _describe_arc_outcome(arc, fingerprinted=True)
+
+
 def test_a_degraded_locate_reaches_the_push_report(
     conn, song, session, master_arc,
 ):

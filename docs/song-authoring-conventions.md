@@ -21,6 +21,7 @@ Conventions for authoring `build.py` against the Hallucinote library. Companion 
 - [Section-scoped automation — one timeline per lane](#section-scoped-automation--one-timeline-per-lane)
 - [The PRE-MAIN submaster bus (master-like automation without `.als`)](#the-pre-main-submaster-bus-master-like-automation-without-als)
 - [Enum-parameter envelopes (Amp Type, Filter Type, LFO Sync, …)](#enum-parameter-envelopes-amp-type-filter-type-lfo-sync-)
+- [Section tempo and meter changes reach Live only through scenes](#section-tempo-and-meter-changes-reach-live-only-through-scenes)
 - [Tempo of non-4/4 BPM](#tempo-of-non-44-bpm)
 - [Push session bootstrap (`--auto-session`)](#push-session-bootstrap---auto-session)
 - [See also](#see-also)
@@ -853,6 +854,18 @@ On the MCP side, `ableton_automation(action='write_envelope', value_type='enum',
 Breakpoints default to `curve='hold'` for enum envelopes (Live's `Envelope.insert_step` semantics — discrete-enum params can't ramp).
 
 ---
+
+## Section tempo and meter changes reach Live only through scenes
+
+Live has no arrangement tempo or meter automation target, so push sets the bar-1 tempo
+and meter globally. A change that starts a section is also written to that section's
+session-view scene, and Live applies it when the scene is launched (#259). Every
+section scene gets the tempo in force at its own start, so the sections still play
+at the right tempo when launched out of order. The arrangement, `/render-analyze` and
+the mix report play the bar-1 values throughout. A change *inside* a section cannot
+be carried, because a scene only changes tempo where it launches, so push alerts on it
+rather than moving it. For a render that must *sound* multi-tempo, use the
+grid-encoding path (#308).
 
 ## Tempo of non-4/4 BPM
 

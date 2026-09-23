@@ -55,7 +55,7 @@ NOT a parallel mix bake:
 ## Available domains
 
 - `mix-state` — track volume / pan / mute / solo / arm / color, return volume / pan, master volume / pan, sends. Also ingests global tempo + signature (free ride-along).
-- `score-globals` — global tempo + signature (bar-1 rows), plus master volume / pan as a free ride-along (one `ableton_session(action='info')` probe carries all of it). Cheaper than `mix-state` if that's all you've changed — but because of the master ride-along it can still arm the replay guard.
+- `score-globals` — global tempo + signature (bar-1 rows), plus master volume / pan as a free ride-along (one `ableton_session(action='info')` probe carries all of it). Cheaper than `mix-state` if that's all you've changed — but because of the master ride-along it can still arm the replay guard. Both this and `mix-state` also report the arrangement loop region on stderr, under "read from Live, NOT stored" (#250): it names the bars and the sections the loop covers, and writes nothing.
 - `cue-points` — arrangement cue positions + names. Name diffs are informational warnings (DB-side names are user-authoritative).
 - `devices` — top-level device chain on each linked track + return: positional `(kind, display_name)` diff. Nested chains live in `nested-rack-chains`; per-device parameter VALUES live in `device-parameters`.
 - `nested-rack-chains` — one level of nested chains under each rack device. Run after `devices`. Recursively nested racks deferred.
@@ -117,9 +117,8 @@ For each `call` in `plan.calls`:
 - On success: `{"key": call.key, "ok": true, "tool": call.tool, "result": <response>}`.
 - On failure: `{"key": ..., "ok": false, "tool": ..., "error": "<message>"}`.
 
-**Result shapes follow the contract the CLI's `plan` documents.** Each domain's response normalization happens in the apply layer; pass raw MCP shapes through unless the planner's per-key documentation says otherwise. Two cases where the skill MUST normalize before adding to results:
+**Result shapes follow the contract the CLI's `plan` documents.** Each domain's response normalization happens in the apply layer; pass raw MCP shapes through unless the planner's per-key documentation says otherwise. The cases where the skill MUST normalize before adding to results are below. (`session_info`'s `signature` needs no conversion: apply accepts both the `{numerator, denominator}` dict and the legacy `"<n>/<d>"` string.)
 
-- `session_info` — convert `signature` from `{numerator, denominator}` to legacy `"<n>/<d>"` string form.
 - `track_info` — rename `kind` field to `type`.
 - `track_sends` — reshape `sends` list to `{return_name: value}` dict.
 - `cue_points_list` — unwrap the `cue_points` array (the list itself, not the wrapper).

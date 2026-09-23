@@ -18,6 +18,7 @@ from .envelopes import plan_push_envelopes
 from .mix import plan_push_mix
 from .perform import (
     PERFORM_OUTCOME_RECORDED,
+    VERIFY_DIVERGED,
     plan_push_performed_automation,
     record_perform_result,
 )
@@ -680,6 +681,11 @@ def _describe_arc_outcome(arc: dict[str, Any], *, fingerprinted: bool) -> str:
     UNVERIFIED for it would send the reader hunting a recording fault that
     never happened. ``fingerprinted`` is the fallback for a server predating
     the field, and is named for what it actually observed.
+
+    A ``--verify-perform`` read-back that found the lane off the authored
+    curve outranks both: the handler recorded something, just not the ride
+    that was authored, so the line says DIVERGED rather than a softer
+    "recorded, NOT FINGERPRINTED".
     """
     span = arc.get("span_beats") or []
     where = (
@@ -692,6 +698,8 @@ def _describe_arc_outcome(arc: dict[str, Any], *, fingerprinted: bool) -> str:
         verdict = "recorded" if fingerprinted else "recorded, NOT FINGERPRINTED"
     else:
         verdict = str(outcome).upper()
+    if (arc.get("verification") or {}).get("verdict") == VERIFY_DIVERGED:
+        verdict = "DIVERGED"
     return (
         f"{arc.get('arc_id')} {where}{verdict} "
         f"({arc.get('updates_written')} value writes)"

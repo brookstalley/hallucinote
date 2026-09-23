@@ -506,6 +506,33 @@ kit.assert_has("kick", "snare", "ride", "crash", strict=True)
 
 ---
 
+**Reusing a kit across songs.** A Drum Rack preset's pad layout belongs to the preset, not
+the song, so a kit you have captured once is reusable by every song on this machine. Capture
+(`/hallucinote:song-snapshot`) records each captured Drum Rack's pads in a machine-local
+library at `~/.hallucinote/kits/`, outside every repo (#258). A new song opts in:
+
+```python
+kit = load_kit(conn, drum_device_id, name="Kit-Core 909", seed_from_library=True)
+```
+
+If the device has no pad mapping yet and the library knows its kit, the library's pads are
+written into this song through `replace_drum_pad_mappings` (with an event), and a warning
+names the song they came from. If the device already has a mapping, the song's own mapping
+always wins: where it and the library disagree you get a warning and the song keeps its
+own. No library, or no entry for this kit, is the ordinary path and says nothing; an
+unreadable library warns and never blocks the build.
+
+A kit is identified by its `preset_query`, else its `browser_path`, else its name. A
+name-only match says so when it seeds, because two different racks can share a name, and an
+unnamed `Drum Rack` with no preset selector is never shared. When two songs capture the same
+kit differently, the later capture becomes the library's entry and the earlier one is kept:
+`hallucinote kits list` shows both, and `hallucinote kits forget <identity>` (or `--all`)
+drops them.
+
+A seeded mapping comes from this machine. The song carries it durably only once its own
+capture lands in `captured_session.json`, so capture before you share the song. Push's
+automatic pad probe fills the song but not the library; only capture fills the library.
+
 ## Per-chain authorship (choke groups, chain mixer)
 
 A rack's *chains* carry authorable state of their own, separate from the rack's device parameters. Two families (NODE-ADDR):

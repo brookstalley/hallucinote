@@ -17,7 +17,8 @@ a limit).
 > **Living doc.** Keep this current with the code — it must never lag. When a
 > dimension's depth changes (e.g. melody matures, vocals arrive), edit the table
 > here and the handoff/elicitation surfaces inherit it automatically. Last
-> reviewed: **2026-09-09 (wave 2, after the Live session)** — the *Audio material* row's sampler-assignment and reverse halves move up to live-verified (chunk 17 ran); the hearing is recorded as ran-but-not-accepted; the symbolic carve moves DOWN into "Not in this", never having been pushed. Earlier the same day the row gained its ingest, recipe, sampler, feature and intelligibility language at "built, not yet run against a real set", one notch below the place-and-conform half that is live-verified. Prior: **2026-09-09** (an *Audio material* row, which the table had never
+> reviewed: **2026-09-23** — a *Drum kits — cross-song reuse* row, at "built, not
+> yet run against a real set". Prior: **2026-09-09 (wave 2, after the Live session)** — the *Audio material* row's sampler-assignment and reverse halves move up to live-verified (chunk 17 ran); the hearing is recorded as ran-but-not-accepted; the symbolic carve moves DOWN into "Not in this", never having been pushed. Earlier the same day the row gained its ingest, recipe, sampler, feature and intelligibility language at "built, not yet run against a real set", one notch below the place-and-conform half that is live-verified. Prior: **2026-09-09** (an *Audio material* row, which the table had never
 > carried at all — so the honest answer to "can you use samples?" was unwritten
 > while the code to place one landed. It ships at ◐ rather than ✓ on purpose:
 > the mechanism is built and unit-tested and its LOM calls are probe-confirmed,
@@ -42,6 +43,7 @@ a limit).
 | Dimension | Status | What that means in practice |
 |---|---|---|
 | **Rhythm / groove** | ✓ full | kick_stumble, tresillo, boom-bap, swing, kit abstraction, per-part microtiming `feel` (push/pull/drag). |
+| **Drum kits — cross-song reuse** | ◐ built, not yet run against a real set | A Drum Rack's pad layout captured in one song is reusable by every other song on **this machine** that loads the same kit: capture records it in a machine-local library (`~/.hallucinote/kits/`, outside every repo), and `load_kit(conn, device_id, seed_from_library=True)` writes it into a song that has no mapping of its own, so `kit.kick` is the kit's real note before that song's first capture. The song's own mapping always wins; where it and the library disagree, `load_kit` warns and keeps the song's. A kit is identified by its `preset_query`, else its browser path, else its name — a name-only match warns, because two racks can share a name. Unit-tested only, never run against Live, so say "built, not yet run against a real set". **Not in this**: another machine or another person (the library never leaves this machine — a seeded song is reproducible elsewhere only once its own capture is committed); kits mapped only by a push's pad probe (the library is filled by capture, so run `/hallucinote:song-snapshot` once); an unnamed rack (`Drum Rack`) that has no preset selector. |
 | **Harmony** | ✓ full | pads, stabs, tresillo pluck, sparse bells; chord movement across sections. |
 | **Bass** | ✓ full | tresillo, walking bass, sub/Reese-style lines. |
 | **Arrangement / structure** | ✓ full | sections, energy arc, contrast, build/drop, subtraction. |

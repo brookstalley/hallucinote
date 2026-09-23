@@ -67,6 +67,7 @@ try:
         SectionWindow,
         TempoSegment,
         analyze_mix,
+        image_control_axis,
         is_stale,
         loaded_signature,
     )
@@ -107,6 +108,7 @@ except ImportError:  # pragma: no cover - exercised in Live's vendored env
     DeclaredSpeech = None  # type: ignore[assignment, misc]
     DeclaredImageControl = None  # type: ignore[assignment, misc]
     IMAGE_CONTROL_PARAMETERS = {}  # type: ignore[assignment]
+    image_control_axis = None  # type: ignore[assignment]
     SectionEnergy = None  # type: ignore[assignment, misc]
     SectionWindow = None  # type: ignore[assignment, misc]
     TempoSegment = None  # type: ignore[assignment, misc]
@@ -354,7 +356,8 @@ def _collect_declared_image_controls(
     so a partial list never reads as a complete one:
 
     * Only names in ``IMAGE_CONTROL_PARAMETERS`` are recognised, each on the
-      axis that table gives it.
+      axis that table gives it, and a pan name only on the device kinds
+      ``IMAGE_CONTROL_DEVICES`` lists for it (``image_control_axis``).
     * Only TOP-LEVEL devices on tracks and returns are walked —
       ``get_devices_for_track`` / ``get_devices_for_return`` do not recurse into a
       rack's nested chains, so a Utility inside an Instrument or Audio Effect Rack
@@ -371,7 +374,7 @@ def _collect_declared_image_controls(
             return
         for device in devices:
             for param in Q.get_device_parameters(conn, device["id"]):
-                axis = IMAGE_CONTROL_PARAMETERS.get(param["name"])
+                axis = image_control_axis(device["kind"], param["name"])
                 if axis is None:
                     continue
                 display = param["value_display"]

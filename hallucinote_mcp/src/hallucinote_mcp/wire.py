@@ -239,8 +239,8 @@ def check_version_compat(
       should upgrade the pip package.
     * **mismatch**: both set but different → typically the Remote Script
       is stale (the MCP server side updates more freely; the Remote Script
-      requires a re-copy plus Live restart). The user should re-run
-      ``/ableton-mcp-install`` and restart Live.
+      requires a re-copy plus Live restart). The user should run
+      ``/ableton-mode-switch`` and restart Live.
     """
     if not request_version:
         return error(
@@ -272,7 +272,7 @@ def check_version_compat(
             f"differ.",
             hint=(
                 "If the Remote Script side is stale (the common case): "
-                "run `/ableton-mcp-install` to refresh the vendored copy "
+                "run `/ableton-mode-switch` to refresh the vendored copy "
                 "in Live's User Library, then fully quit and reopen Live "
                 "(Live caches Control Surface modules at startup, so a "
                 "restart is required — `/mcp` alone won't help). If the "
@@ -330,7 +330,7 @@ def check_version_compat_with_override(
         f"{local_version!r}. This bypass CAN RESULT IN DATA CORRUPTION on "
         "mutating calls — the action surface or wire shape may differ "
         "between the two halves. Use only during development. To clear "
-        "the drift, run `/ableton-mcp-install` and restart Live, or "
+        "the drift, run `/ableton-mode-switch` and restart Live, or "
         "`pip install -U hallucinote-mcp` + `/mcp` depending on which "
         "side is stale."
     )

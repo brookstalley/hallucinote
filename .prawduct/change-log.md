@@ -47,8 +47,10 @@ Five parallel delegates plus #261 after them, integrated here.
   and asks for a restart afterwards; Windows still refuses. `/ableton-mode-switch` makes
   Live match whichever server is running, driven by a tested `switch-status` command.
 - **#220: prose that names a device must be backed by one.** `hallucinote prose-drift` and
-  every scaffolded song's build close report a device named in `build.py` prose that the
-  snapshot and DB don't carry, or automation the song lacks. It reports only, and a reasoned
+  every scaffolded song's build close report an instrument, audio effect or drum device
+  named in `build.py` prose that the snapshot and DB don't carry, or automation the song
+  lacks. MIDI effects are left out (their names are common words), so a phantom
+  Arpeggiator is not caught: PENDING OWNER VETO. It reports only, and a reasoned
   waiver silences a legitimate mention.
 - **#292 A: declared pan is paired with the measured stereo image**, beside width. The
   report's `SCHEMA_VERSION` moves to "2" (`width_realizations` became `image_realizations`,

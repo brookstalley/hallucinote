@@ -2147,6 +2147,33 @@ def _reference_skips(report) -> list[dict]:
     return [s for s in report.skipped_analyses if s["kind"] == "reference_curve"]
 
 
+def test_a_curve_the_manifest_lists_but_is_gone_costs_only_that_lens(tmp_path: Path):
+    """A manifest naming a deleted curve file (an interrupted regeneration) must
+    turn into a reference_curve skip naming the problem, not an exception that
+    loses every other lens's evidence."""
+    curves = _pink_reference_dir(tmp_path)
+    (curves / "pink-rock.json").unlink()
+    report = analyze_mix(
+        _pink_capture(tmp_path), genre="Pink Rock", reference_curves_dir=curves,
+    )
+    assert report.reference_curve_delta is None
+    (skip,) = _reference_skips(report)
+    assert "could not be read" in skip["reason"]
+    assert report.master is not None
+
+
+def test_an_unreadable_manifest_costs_only_that_lens(tmp_path: Path):
+    curves = _pink_reference_dir(tmp_path)
+    (curves / "manifest.json").write_text("{not json", encoding="utf-8")
+    report = analyze_mix(
+        _pink_capture(tmp_path), genre="Pink Rock", reference_curves_dir=curves,
+    )
+    assert report.reference_curve_delta is None
+    (skip,) = _reference_skips(report)
+    assert "manifest could not be read" in skip["reason"]
+    assert skip["available_genres"] == []
+
+
 def test_no_declared_genre_yields_no_delta_and_one_skip(tmp_path: Path):
     """R6: absent genre → no delta, never a zero-filled one, and exactly one
     skip naming the declared genre (none) and the curves that exist."""

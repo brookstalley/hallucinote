@@ -204,3 +204,20 @@ def test_near_miss_parameters_are_not_collected(tmp_path: Path):
     _device(conn, chain, 4, "Utility", "StereoGain", **{"Mid/Side Balance": "40 %"})
     conn.commit()
     assert _collect_declared_image_controls(conn, "song-1") == []
+
+
+def test_a_pan_name_on_a_device_outside_its_evidence_is_not_collected(tmp_path: Path):
+    """A bare ``Pan`` / ``Balance`` also appears on third-party plugins, whose
+    centre may display as ``0.00`` or ``50 %`` and whose ``Balance`` may be a
+    wet/dry mix. Recognised by name alone, every untouched instance would be a
+    fabricated position declaration, so a pan name counts only on the device
+    kinds its evidence covers."""
+    conn, chain = _song_with_one_track(tmp_path)
+    _device(conn, chain, 1, "SomeVST", "PluginDevice", Pan="0.00", Balance="50 %")
+    _device(conn, chain, 2, "Utility", "StereoGain", Balance="30L")
+    conn.commit()
+
+    controls = _collect_declared_image_controls(conn, "song-1")
+
+    assert [(c.device_name, c.parameter_name, c.declared_display)
+            for c in controls] == [("Utility", "Balance", "30L")]

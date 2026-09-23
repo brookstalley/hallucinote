@@ -228,7 +228,9 @@ def test_nested_snapshot_device_counts_as_built():
             "chains": [{"devices": [{"class": "Shifter", "class_name": "Shifter"}]}],
         }]}],
     }]}], "returns": [{"devices": [{"class": "Reverb"}]}],
-        "master": {"devices": [{"class": "Saturator"}]}}
+        # capture writes the master under `song` (captured_session.json has no
+        # top-level master), so the fixture carries the shape production writes.
+        "song": {"master": {"devices": [{"class": "Saturator"}]}}}
     assert {"Shifter", "Reverb", "Saturator"} <= P.snapshot_device_names(snapshot)
 
 
@@ -314,6 +316,18 @@ def test_waiver_alone_on_the_line_before_suppresses_the_next_line():
         "# hallucinote:allow device-prose -- the Shifter was tried and cut\n"
         "# An earlier draft rode a Shifter here.\n"
         "# A Shifter also appears here, unwaived.\n"
+    )
+    got = _scan(source)
+    assert [(f.lineno, f.device) for f in got] == [(3, "Shifter")]
+
+
+def test_a_standalone_waiver_does_not_reach_past_the_next_line():
+    """The contract is "on the mention's line, or alone on the line BEFORE it":
+    a marker above a code line must not silence a comment further down."""
+    source = (
+        "# hallucinote:allow device-prose -- the Shifter was tried and cut\n"
+        "x = 1\n"
+        "# A Shifter rides the drop here.\n"
     )
     got = _scan(source)
     assert [(f.lineno, f.device) for f in got] == [(3, "Shifter")]

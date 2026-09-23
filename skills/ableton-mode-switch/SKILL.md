@@ -95,6 +95,12 @@ Tell the user, in a few lines, what the report says:
   `ok: true`, `verify.ok: true`, `vendored_version == SERVER_VERSION`. On
   anything else, stop and show the `error` / `missing` / `unexpected` fields; the
   previous install is intact.
+- **`respawn-server`** → the running MCP server's code no longer matches its own
+  on-disk source: the checkout was switched or pulled after the server started.
+  Vendoring from that source would be refused against the running version, and
+  restarting Live changes nothing. Re-vendor nothing. Relay `stale_server_hint`,
+  ask the user to run `/mcp` (or restart Claude Code), and then run this skill
+  again: the respawned server reports its real version and the switch continues.
 - **`not-installed`** → nothing to switch. This is a first install: run
   `/ableton-mcp-install`, which also handles the analyzer, the startup timeout and
   the Ableton Preferences click.

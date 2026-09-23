@@ -185,15 +185,31 @@ def test_matching_vendored_version_is_in_sync(tmp_path):
 
 
 def test_mismatched_vendored_version_needs_re_vendor(tmp_path):
+    """Live's copy is behind a server that is current with its own source: a
+    handshake-covered file differs in the vendored copy only."""
+    version, root = _server_pkg()
+    lib = _vendored_library(tmp_path)
+    wire = P.remote_script_install_dir(lib) / "hallucinote_mcp" / "wire.py"
+    wire.write_text(wire.read_text(encoding="utf-8") + "\n# older\n", encoding="utf-8")
+    report = _report(server_version=version, server_root=root, user_libraries=[lib])
+    [cand] = report["remote_script"]["candidates"]
+    assert cand["matches_server"] is False
+    assert report["action"] == S.ACTION_RE_VENDOR
+    assert report["re_vendor_targets"] == [str(lib)]
+
+
+def test_a_server_running_stale_code_needs_a_respawn_not_a_re_vendor(tmp_path):
+    """The running process reports a version its own on-disk source no longer
+    computes (the checkout moved after it started). A re-vendor from that source
+    would be refused against the running version, so the action is a respawn."""
     _, root = _server_pkg()
     lib = _vendored_library(tmp_path)
     report = _report(
         server_version="0.0.0+someotherfp", server_root=root, user_libraries=[lib],
     )
-    [cand] = report["remote_script"]["candidates"]
-    assert cand["matches_server"] is False
-    assert report["action"] == S.ACTION_RE_VENDOR
-    assert report["re_vendor_targets"] == [str(lib)]
+    assert report["action"] == S.ACTION_RESPAWN
+    assert report["re_vendor_targets"] == []
+    assert "/mcp" in report["stale_server_hint"]
 
 
 def test_content_drift_outside_the_handshake_needs_re_vendor(tmp_path):
@@ -349,7 +365,7 @@ def test_report_shape_and_json(tmp_path):
     report = _report(server_version=version, server_root=root, user_libraries=[tmp_path])
     assert set(report) == {
         "server", "remote_script", "engine", "live", "platform",
-        "action", "re_vendor_targets", "unknown_axes",
+        "action", "stale_server_hint", "re_vendor_targets", "unknown_axes",
     }
     assert set(report["server"]) == {
         "confirmed", "version", "package_root", "project_root", "branch", "kind",

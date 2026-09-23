@@ -248,6 +248,19 @@ def test_a_genre_that_falls_under_the_floor_loses_its_old_curve(corpus, tmp_path
     assert manifest["under_populated"] == {"rock": 29}
 
 
+def test_a_failed_run_leaves_the_published_curves_untouched(corpus, tmp_path):
+    """The shipped curves are read by every analysis with a declared genre, so a
+    run that fails after reading its input (here a cap below the floor) must not
+    have deleted them, and must leave no staging directory behind."""
+    out = _run(corpus, tmp_path, "keep", _fixture_rows())
+    before = {p.name: p.read_bytes() for p in out.iterdir()}
+    meta = _write_csv(tmp_path / "again.csv", _fixture_rows())
+    assert B.main(["--corpus", str(corpus), "--metadata", str(meta), "--out", str(out),
+                   "--max-per-genre", "20"]) == 2
+    assert {p.name: p.read_bytes() for p in out.iterdir()} == before
+    assert not [p for p in tmp_path.iterdir() if p.name.startswith(".reference-curves-")]
+
+
 def test_the_floor_cannot_be_lowered(tmp_path):
     with pytest.raises(ValueError, match="30-track floor"):
         B.build_curves([], tmp_path, min_tracks=29)

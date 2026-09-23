@@ -210,6 +210,33 @@ IMAGE_CONTROL_PARAMETERS: Mapping[str, ImageAxis] = MappingProxyType({
     "Panorama": "position",
 })
 
+# The device kinds (``devices.kind``, Live's class display name) each name is
+# recognised on. The pan names are keyed on the devices their evidence covers
+# because a bare "Pan" or "Balance" also appears on third-party plugins, whose
+# centre may display as "0.00" or "50 %" and whose "Balance" may be a wet/dry
+# mix: matched by name alone, every untouched instance would become a
+# fabricated position declaration. ``None`` means any device (width, whose
+# name has no such collision in the evidence).
+IMAGE_CONTROL_DEVICES: Mapping[str, frozenset[str] | None] = MappingProxyType({
+    "Stereo Width": None,
+    "Balance": frozenset({"Utility"}),
+    "Pan": frozenset({"Simpler", "Sampler"}),
+    "Panorama": frozenset({"Operator"}),
+})
+
+
+def image_control_axis(device_kind: str | None, parameter_name: str) -> ImageAxis | None:
+    """The axis a device parameter declares, or ``None`` when it is not a
+    recognised image control on THAT device. The one recognition rule: the
+    collector and the scope note both read it."""
+    axis = IMAGE_CONTROL_PARAMETERS.get(parameter_name)
+    if axis is None:
+        return None
+    kinds = IMAGE_CONTROL_DEVICES.get(parameter_name)
+    if kinds is not None and device_kind not in kinds:
+        return None
+    return axis
+
 
 @dataclass(frozen=True)
 class DeclaredImageControl:
@@ -672,7 +699,21 @@ def _compare_master_to_reference(
     a reader can tell "declare one" from "none ships for yours" from "no curves
     have been generated at all" without a second lookup.
     """
-    available = available_genres(curves_dir)
+    # A bad curves directory (an unreadable manifest, or a manifest naming a
+    # file that is gone) costs this ONE lens a skip, never the whole report:
+    # every other lens's evidence is independent of it.
+    try:
+        available = available_genres(curves_dir)
+    except (OSError, ValueError, KeyError) as exc:
+        return None, {
+            "kind": "reference_curve",
+            "reason": (
+                "the reference-curve manifest could not be read "
+                f"({type(exc).__name__}: {exc}); re-run the generator"
+            ),
+            "declared_genre": genre,
+            "available_genres": [],
+        }
 
     def _skip(reason: str) -> tuple[None, dict]:
         return None, {
@@ -696,7 +737,13 @@ def _compare_master_to_reference(
             f"master's tonal balance against ({having}); declare one with "
             "set_song_genre"
         )
-    curve = load_reference_curve(genre, curves_dir)
+    try:
+        curve = load_reference_curve(genre, curves_dir)
+    except (OSError, ValueError, KeyError) as exc:
+        return _skip(
+            f"the reference curve for {genre!r} is listed but could not be read "
+            f"({type(exc).__name__}: {exc}); re-run the generator"
+        )
     if curve is None:
         return _skip(
             f"no reference curve ships for the declared genre {genre!r} "
@@ -735,8 +782,12 @@ def _measure_surface(surface, *, imaging: bool = False) -> StemMetrics:
 
 
 def _recognised_names(axis: ImageAxis) -> str:
+    def _label(name: str) -> str:
+        kinds = IMAGE_CONTROL_DEVICES.get(name)
+        return name if kinds is None else f"{name} ({', '.join(sorted(kinds))})"
+
     return ", ".join(
-        name for name, a in IMAGE_CONTROL_PARAMETERS.items() if a == axis
+        _label(name) for name, a in IMAGE_CONTROL_PARAMETERS.items() if a == axis
     )
 
 

@@ -328,9 +328,13 @@ worked examples are in
 A `build.py` docstring or comment that names a Live device ("the octave drop rides a
 Shifter envelope") reads as done to every later reader, whether or not anything built it.
 `hallucinote prose-drift <slug>` — and every scaffolded song's build close — checks that
-prose against `captured_session.json` and the DB (#220). A device name from the browser
-inventory cache that neither carries is reported, and so is a sentence calling a built
-device automated when it has no envelope row. It reports only; it never fails a build.
+prose against `captured_session.json` and the DB (#220). A name from the browser
+inventory cache's **instruments, audio effects and drums** that neither carries is
+reported, and so is a sentence calling a built device automated when it has no envelope
+row. It reports only; it never fails a build. **MIDI effects are not checked:** their
+names (Chord, Scale, Pitch, Velocity, Random) are ordinary words in prose and produced
+most of the false findings in calibration, so a phantom Arpeggiator passes unreported
+(PENDING OWNER VETO — the narrowing was the builder's call, #220).
 
 The check does not guess intent. A mention that is legitimately not built — a device you
 tried and cut, a deferred move, a historical note — takes a waiver with its reason, on the

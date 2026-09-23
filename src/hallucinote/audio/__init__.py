@@ -43,11 +43,13 @@ inside ``src/hallucinote/``" — audio is a sibling of ``db``, ``sync``,
 from __future__ import annotations
 
 from .analyze import (
+    IMAGE_CONTROL_DEVICES,
     IMAGE_CONTROL_PARAMETERS,
     DeclaredImageControl,
     DeclaredReverbSend,
     DeclaredSpeech,
     analyze_mix,
+    image_control_axis,
 )
 from .automation import DeclaredEnvelope
 from .codeversion import disk_signature, is_stale, loaded_signature
@@ -86,7 +88,9 @@ __all__ = [
     "EnvelopeVerification",
     "compare_to_reference",
     "Finding",
+    "IMAGE_CONTROL_DEVICES",
     "IMAGE_CONTROL_PARAMETERS",
+    "image_control_axis",
     "ImageControlRealization",
     "is_stale",
     "loaded_signature",

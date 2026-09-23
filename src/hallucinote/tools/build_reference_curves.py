@@ -41,8 +41,11 @@ import argparse
 import csv
 import hashlib
 import json
+import os
 import re
+import shutil
 import sys
+import tempfile
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -457,7 +460,30 @@ def _attribution(curves: dict[str, Any], tracks: dict[str, list[dict[str, str]]]
     return "\n".join(lines)
 
 
-def _clear_previous(out_dir: Path) -> None:
+def build_and_publish(
+    rows: Sequence[TrackRow], out_dir: Path, **kwargs: Any,
+) -> dict[str, Any]:
+    """Build into a staging directory beside ``out_dir`` and publish only a
+    COMPLETE run. The shipped curves are read by every analysis of a song with a
+    declared genre, so a failed or interrupted run must leave them exactly as
+    they were: new curve files land first, stale ones are removed next, and the
+    manifest — the index the analysis trusts — is replaced last."""
+    staging = Path(tempfile.mkdtemp(prefix=".reference-curves-", dir=out_dir.parent))
+    try:
+        manifest = build_curves(rows, staging, **kwargs)
+        for item in sorted(staging.iterdir()):
+            if item.name != MANIFEST_NAME:
+                os.replace(item, out_dir / item.name)
+        _clear_previous(out_dir, keep={e["file"] for e in manifest["curves"].values()})
+        os.replace(staging / MANIFEST_NAME, out_dir / MANIFEST_NAME)
+        return manifest
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+
+
+def _clear_previous(
+    out_dir: Path, *, keep: set[str] | frozenset[str] = frozenset(),
+) -> None:
     """Remove the curve files the previous manifest listed, so a genre that has
     since fallen under the floor does not leave a stale curve behind. Only files
     the manifest names are touched."""
@@ -470,7 +496,7 @@ def _clear_previous(out_dir: Path) -> None:
         return
     for entry in previous.get("curves", {}).values():
         name = str(entry.get("file", ""))
-        if name and "/" not in name and name != MANIFEST_NAME:
+        if name and "/" not in name and name != MANIFEST_NAME and name not in keep:
             (out_dir / name).unlink(missing_ok=True)
 
 
@@ -505,8 +531,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         rows = read_metadata(args.metadata, args.corpus, args.dataset)
         args.out.mkdir(parents=True, exist_ok=True)
-        _clear_previous(args.out)
-        manifest = build_curves(rows, args.out, max_per_genre=args.max_per_genre)
+        manifest = build_and_publish(rows, args.out, max_per_genre=args.max_per_genre)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

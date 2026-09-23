@@ -210,6 +210,13 @@ def _flexible(name: str) -> str:
 # --- what was built -----------------------------------------------------------
 
 
+def _snapshot_master(snapshot: dict) -> dict | None:
+    """The master host in a ``captured_session.json``. Capture writes it under
+    ``song`` (``snapshot["song"]["master"]``); there is no top-level master."""
+    master = (snapshot.get("song") or {}).get("master")
+    return master if isinstance(master, dict) else None
+
+
 def snapshot_device_names(snapshot: dict) -> set[str]:
     """Every device class the snapshot declares, through nested rack chains.
 
@@ -237,8 +244,8 @@ def snapshot_device_names(snapshot: dict) -> set[str]:
         for host in snapshot.get(group) or ():
             if isinstance(host, dict):
                 walk(host.get("devices"))
-    master = snapshot.get("master")
-    if isinstance(master, dict):
+    master = _snapshot_master(snapshot)
+    if master is not None:
         walk(master.get("devices"))
     return names
 
@@ -305,8 +312,8 @@ def built_display_names(
             for host in snapshot.get(group) or ():
                 if isinstance(host, dict):
                     walk(host.get("devices"))
-        master = snapshot.get("master")
-        if isinstance(master, dict):
+        master = _snapshot_master(snapshot)
+        if master is not None:
             walk(master.get("devices"))
     for row in song_devices(conn, song_id):
         if row["display_name"]:
@@ -447,10 +454,11 @@ def _waivers(
             continue
         waived.add(line.lineno)
         own_line = not line.text[: m.start()].strip()
-        if own_line:
-            later = [p.lineno for p in prose[i + 1:] if p.lineno > line.lineno]
-            if later:
-                waived.add(later[0])
+        # Alone on its line, a marker covers the NEXT source line only — and
+        # only if that line is prose. Code in between ends its reach, so a
+        # marker above a statement cannot silence a comment further down.
+        if own_line and i + 1 < len(prose) and prose[i + 1].lineno == line.lineno + 1:
+            waived.add(prose[i + 1].lineno)
     return waived, errors, spans
 
 

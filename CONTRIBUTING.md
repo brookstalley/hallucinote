@@ -64,7 +64,7 @@ The fingerprint covers `wire.py`, `schema.py`, `dispatcher.py`, and the whole `a
 So **editing essentially any dispatch/handler/action code bumps the fingerprint and desyncs both copies.** Don't think "server-side vs Live-side" — a handler edit is *both*.
 After such a change, do all three:
 
-1. **`/ableton-mcp-install`** — re-vendor the package into Live's User Library (Live must be closed).
+1. **`/ableton-mode-switch`** — re-vendor the package into Live's User Library from the running server (on macOS Live can stay open; quit and reopen it afterwards).
    Keeps the Remote Script's fingerprint matching.
 2. **Fully quit and reopen Ableton Live** — it caches Control Surface modules at startup, so the refreshed Remote Script only loads on a real restart.
 3. **`/mcp` → reconnect** in Claude Code — respawns the server subprocess so it loads your edited source (a running process holds the old modules in memory).

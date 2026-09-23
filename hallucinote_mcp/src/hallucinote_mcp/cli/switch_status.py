@@ -30,10 +30,15 @@ import json
 import pathlib
 import sys
 
-from .. import install_paths as P
+from .. import install_paths as P, stale_server_process_hint
 
 ACTION_IN_SYNC = "in-sync"
 ACTION_RE_VENDOR = "re-vendor"
+# The RUNNING server's code no longer matches its own on-disk source (the
+# checkout was switched or pulled after it started). A re-vendor from that
+# source would be refused against the running version, and a Live restart
+# changes nothing: the fix is `/mcp` to respawn the server, then run again.
+ACTION_RESPAWN = "respawn-server"
 ACTION_NOT_INSTALLED = "not-installed"
 ACTION_UNKNOWN = "unknown: server not reachable"
 
@@ -180,8 +185,15 @@ def build_report(
         unknown_axes.append("engine")
 
     targets: list[str] = []
+    stale_hint = (
+        stale_server_process_hint(server_version, pathlib.Path(server_root))
+        if server["confirmed"] and server_version and server_root
+        else None
+    )
     if not server["confirmed"]:
         action = ACTION_UNKNOWN
+    elif stale_hint is not None:
+        action = ACTION_RESPAWN
     elif not any(c["installed"] for c in remote_script["candidates"]):
         action = ACTION_NOT_INSTALLED
     else:
@@ -197,6 +209,7 @@ def build_report(
         "live": {"is_running": P.live_is_running()},
         "platform": sys.platform,
         "action": action,
+        "stale_server_hint": stale_hint,
         "re_vendor_targets": targets,
         "unknown_axes": unknown_axes,
     }

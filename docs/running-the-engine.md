@@ -45,6 +45,7 @@ To run a song's `build.py` (it imports `hallucinote`), run it with the same inte
 | `stretch-ab …` | render one stretch/pitch move through every backend, to listen to (`tools.stretch_ab`) |
 | `reindex …` / `scaffold …` / `inventory …` | `tools.reindex_markdown` / `tools.scaffold_song` / `hallucinote.inventory` |
 | `evidence list\|prune\|pin\|unpin …` | a song's mix-review runs and why each is kept (cited, reachable, pinned) or prunable; prune is a dry run without `--apply` (`tools.evidence_cli`) |
+| `reference-curves --corpus <dir> --metadata <tracks.csv>` | maintainer-only: rebuild the shipped per-genre tonal-balance curves from a licensed local corpus; rejects every track outside the allowed licence tiers (`tools.build_reference_curves`) |
 | `kits list` / `kits forget <identity>\|--all` | this machine's captured drum-kit pad layouts, filled by capture and reused by `load_kit(..., seed_from_library=True)` (`hallucinote.kit_library`) |
 | `init-workspace` | scaffold a songs workspace (`hallucinote.toml`, `.gitignore`, `git init`) in the cwd |
 | `overview-drift <slug>` | report a `<slug>.md` Structure table or `build.py` docstring layout that has drifted from the form the DB carries (reports only; never rewrites). Songs scaffolded from 2026-08-11 run this at their build close automatically — this is the on-demand path for older ones. |

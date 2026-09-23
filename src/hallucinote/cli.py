@@ -44,6 +44,7 @@ _SUBCOMMANDS: dict[str, tuple[str, str]] = {
     "inventory": ("hallucinote.inventory", "_main"),
     "kits": ("hallucinote.kit_library", "_main"),
     "evidence": ("hallucinote.tools.evidence_cli", "main"),
+    "reference-curves": ("hallucinote.tools.build_reference_curves", "main"),
     # Sampling (SMP-6V2K wave 2): a song's audio sources, its derived cache,
     # the reading of a line, and the R6.2 listening harness.
     "asset": ("hallucinote.tools.asset_ingest", "main"),
@@ -75,6 +76,7 @@ _SUMMARY: dict[str, str] = {
     "inventory": "refresh the offline browser/instrument cache",
     "kits": "list or forget this machine's captured drum-kit pad layouts (filled by capture)",
     "evidence": "list/prune/pin mix-review evidence runs (cited, reachable, pinned, working)",
+    "reference-curves": "maintainer: rebuild per-genre tonal-balance reference curves from a licensed local corpus",
     "asset": "add a sample to a song's assets/sources with its provenance; list / verify the manifest",
     "derived": "verify or prune a song's derived-audio cache (assets/derived/)",
     "sample-lens": "read a line — pitch centre, phrases, where a detector would fire — against bars",

@@ -17,6 +17,7 @@ Conventions for authoring `build.py` against the Hallucinote library. Companion 
 - [Repeated sections (verse twice, chorus three times)](#repeated-sections-verse-twice-chorus-three-times)
 - [Cue points and duplicate names](#cue-points-and-duplicate-names)
 - [Meter (4/4 vs. other)](#meter-44-vs-other)
+- [Declaring the song's genre (tonal-balance reference)](#declaring-the-songs-genre-tonal-balance-reference)
 - [Master, group, and return envelopes — performed automation](#master-group-and-return-envelopes--performed-automation)
 - [Audio-track + song-spanning envelopes](#audio-track--song-spanning-envelopes-env-9p4t-now-performed)
 - [Section-scoped automation — one timeline per lane](#section-scoped-automation--one-timeline-per-lane)
@@ -725,6 +726,15 @@ For non-4/4 sections:
 > **What is still open.** `TMP-4J6Q` / #321 is the arrangement half — how a declared meter map materializes on the arrangement ruler (e.g. per-bar arrangement clips). The per-scene half shipped with #259 and covers session-view launches only. It is platform-capped, not an authoring gap.
 
 ---
+
+## Declaring the song's genre (tonal-balance reference)
+
+Declare the song's genre in `build.py` with `M.set_song_genre(conn, song_id=sid, genre="Rock")`
+(#261). The mix analysis then compares the master's long-term tonal balance against the
+shipped reference curve for that genre, as evidence rather than a verdict. With no genre, or
+a genre no curve ships for, the report records a skip naming the available genres. The
+engine never infers a genre. The curves are built by a maintainer from a licensed corpus
+(`hallucinote reference-curves`); until one runs, none ship and every song gets the skip.
 
 ## Master, group, and return envelopes — performed automation
 

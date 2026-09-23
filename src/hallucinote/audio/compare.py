@@ -27,6 +27,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from hallucinote.takes import report_db_seq, report_files
+
 from .automation import CORRELATION_ABS_THRESHOLD
 from .reconcile import SumReconciliation, master_is_not_stem_sum
 
@@ -403,14 +405,10 @@ def resolve_baseline(analysis_dir: Path | str, seq: int) -> Path:
     explicit-path baselines.
     """
     analysis_dir = Path(analysis_dir)
-    # Exclude status.json — the BUG3 completion heartbeat the analyze handler
-    # (hallucinote_mcp.server_side.analysis) writes into this same dir. It carries
-    # no db_seq so the loop below already skips it, but excluding it by name
-    # keeps it out of the candidate set entirely (no stray read, clearer intent).
-    candidates = (
-        sorted(p for p in analysis_dir.glob("*.json") if p.name != "status.json")
-        if analysis_dir.exists() else []
-    )
+    # The candidate set and the db_seq key test are owned by the retention
+    # module, so this resolver and a report sweep can never disagree about which
+    # files are reports or which values are keys.
+    candidates = report_files(analysis_dir)
     if not candidates:
         raise ValueError(
             f"no analysis reports in {analysis_dir} — baselines are the "
@@ -423,8 +421,8 @@ def resolve_baseline(analysis_dir: Path | str, seq: int) -> Path:
             report = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             continue  # an unreadable report can't be a baseline; keep scanning
-        report_seq = report.get("db_seq")
-        if not isinstance(report_seq, int) or isinstance(report_seq, bool):
+        report_seq = report_db_seq(report)
+        if report_seq is None:
             continue  # None, or a malformed/hand-edited value — not a key
         available.append(report_seq)
         if report_seq == seq:

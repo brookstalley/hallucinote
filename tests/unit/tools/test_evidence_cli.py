@@ -60,7 +60,7 @@ def test_list_shows_each_runs_disposition_and_reason(workspace, capsys):
     out = capsys.readouterr().out
     assert "analysis/ — 2 run(s)" in out
     assert "compare_to baseline of 20260101T000000Z.json" in out
-    assert "newest run for db_seq 4" in out
+    assert "within the keep window" in out
     assert "cited by decisions/01-x.md" in out
 
 
@@ -153,6 +153,23 @@ def test_prune_apply_removes_only_working_runs_outside_the_window(workspace, cap
         "20260100T000000Z.json", "20260102T000000Z.json", "20260103T000000Z.json",
     ]
     assert "removed 1 run(s)" in capsys.readouterr().out
+
+
+def test_prune_bounds_runs_that_each_carry_their_own_db_seq(workspace, capsys):
+    """The normal mix-review loop: each run follows a build, so each has its
+    own db_seq. `--keep 2` must leave two, not report "nothing to prune" while
+    analysis/ grows a run a session."""
+    song = _song(workspace)
+    for seq in range(1, 5):
+        _run(song, f"2026010{seq}T000000Z.json", db_seq=seq)
+
+    assert evidence_cli.main(["prune", "--song", "demo", "--keep", "2", "--apply"]) == 0
+
+    left = sorted(p.name for p in (song / "analysis").glob("*.json"))
+    assert left == ["20260103T000000Z.json", "20260104T000000Z.json"]
+    out = capsys.readouterr().out
+    assert "nothing to prune" not in out
+    assert "removed 2 run(s)" in out
 
 
 def test_prune_never_touches_measurements(workspace):

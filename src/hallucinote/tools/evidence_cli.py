@@ -8,11 +8,15 @@ dispositions and only ever removes a *working* one:
 
 - **cited** — a ``decisions/*.md`` names the file. Permanent; one still in
   ``analysis/`` belongs in ``measurements/``.
-- **reachable** — another retained run names it as its ``compare_to``
-  baseline, or it is the newest run for its ``db_seq`` (the one
-  ``compare_to=<seq>`` resolves to).
+- **reachable** — another retained run, or a ``measurements/`` run, names it
+  as its ``compare_to`` baseline.
 - **pinned** — the operator marked it (``evidence pin``).
 - **working** — everything else. The newest ``--keep`` survive.
+
+The window is what bounds ``analysis/``: each mix-review run follows a build and
+carries its own ``db_seq``, so being the newest run for a ``db_seq`` protects
+nothing. ``compare_to=<seq>`` keeps resolving for the DB states the window
+holds; pin a run to hold an older one.
 
 The written rule is ``docs/song-authoring-conventions.md`` → *Filesystem layout*.
 
@@ -250,7 +254,9 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument(
             "--keep", type=int, default=DEFAULT_REPORT_KEEP,
             help="how many working runs to keep, newest first "
-                 f"(default {DEFAULT_REPORT_KEEP}); protected runs never count",
+                 f"(default {DEFAULT_REPORT_KEEP}); protected runs never count. "
+                 "This window, not db_seq, is what keeps compare_to=<seq> "
+                 "resolvable",
         )
 
     p_list = sub.add_parser("list", help="show each run with its disposition")

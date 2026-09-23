@@ -347,6 +347,27 @@ def test_resolve_baseline_skips_non_int_db_seq(tmp_path):
         resolve_baseline(tmp_path, 1)
 
 
+def test_resolve_baseline_never_selects_the_heartbeat(tmp_path):
+    """status.json is the analyze handler's heartbeat, not a report. One that
+    carried a db_seq and sorted last would win "latest" if it were a
+    candidate."""
+    import json
+
+    from hallucinote.audio.compare import resolve_baseline
+    target = _write_analysis(tmp_path, "20260601T010000Z.json", db_seq=10)
+    (tmp_path / "status.json").write_text(json.dumps({"state": "done", "db_seq": 10}))
+    assert resolve_baseline(tmp_path, 10) == target
+
+
+def test_resolve_baseline_skips_a_report_that_is_not_a_json_object(tmp_path):
+    """A report whose top level is a list names no db_seq; the scan continues
+    past it rather than crashing on it."""
+    from hallucinote.audio.compare import resolve_baseline
+    (tmp_path / "20260602T010000Z.json").write_text("[1, 2]", encoding="utf-8")
+    target = _write_analysis(tmp_path, "20260601T010000Z.json", db_seq=10)
+    assert resolve_baseline(tmp_path, 10) == target
+
+
 def _section(name, stems, transients=(), *, master=None, returns=()):
     sec = {"section_name": name, "stems": stems, "transients": list(transients),
            "returns": list(returns)}

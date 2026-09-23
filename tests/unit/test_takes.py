@@ -441,18 +441,20 @@ def _disposition(plan, name):
 
 def test_a_compare_to_baseline_is_never_swept(tmp_path):
     """THE regression: a sweep that deletes a baseline leaves a delta report
-    pointing at a path that no longer exists. A is not the newest run for its
-    db_seq (C is), so nothing but B's compare_to protects it."""
+    pointing at a path that no longer exists. B is the one run the window
+    keeps; A is neither in the window nor the newest run for its db_seq (C
+    is), so nothing but B's compare_to protects it — and C, which nothing
+    protects, goes."""
     analysis = tmp_path / "analysis"
     _report(analysis, "20260101T000000Z.json", db_seq=1)  # A
     _report(analysis, "20260102T000000Z.json", db_seq=1)  # C — newest for seq 1
     _report(analysis, "20260103T000000Z.json", db_seq=2,
             baseline="20260101T000000Z.json")  # B
 
-    plan = T.plan_report_sweep(analysis, keep=0, cited={})
+    plan = T.plan_report_sweep(analysis, keep=1, cited={})
     T.execute_sweep(plan)
 
-    assert plan.sweep == ()
+    assert _names(plan.sweep) == ["20260102T000000Z.json"]
     a = _disposition(plan, "20260101T000000Z.json")
     assert (a.disposition, a.reason) == (
         T.REACHABLE, "compare_to baseline of 20260103T000000Z.json",
@@ -462,37 +464,138 @@ def test_a_compare_to_baseline_is_never_swept(tmp_path):
     assert (tmp_path / ref).is_file()
 
 
-def test_the_newest_run_per_db_seq_is_never_swept(tmp_path):
+def test_runs_at_distinct_db_seqs_are_bounded_by_the_window(tmp_path):
+    """The mix-review loop's shape: every run follows a build, so every run has
+    its own db_seq and is the newest for it. The window must still bound them —
+    a sweep that protected the newest run per db_seq would keep all of these,
+    report "nothing to prune", and let analysis/ grow a run a session."""
+    analysis = tmp_path / "analysis"
+    for seq in range(1, 6):
+        _report(analysis, f"2026010{seq}T000000Z.json", db_seq=seq)
+
+    plan = T.plan_report_sweep(analysis, keep=2, cited={})
+
+    assert _names(plan.kept) == ["20260105T000000Z.json", "20260104T000000Z.json"]
+    assert {r.reason for r in plan.kept} == {"within the keep window"}
+    assert _names(plan.sweep) == [
+        "20260103T000000Z.json", "20260102T000000Z.json", "20260101T000000Z.json",
+    ]
+    assert {r.disposition for r in plan.sweep} == {T.WORKING}
+
+
+def test_re_analyses_of_one_db_state_share_the_window(tmp_path):
+    """The window counts runs, not DB states: with keep=0 nothing protects any
+    of three re-analyses of one state, the newest included."""
     analysis = tmp_path / "analysis"
     for i in range(3):
         _report(analysis, f"2026010{i}T000000Z.json", db_seq=5)
 
     plan = T.plan_report_sweep(analysis, keep=0, cited={})
 
-    assert _names(plan.kept) == ["20260102T000000Z.json"]
-    assert _disposition(plan, "20260102T000000Z.json").disposition == T.REACHABLE
-    assert _names(plan.sweep) == ["20260101T000000Z.json", "20260100T000000Z.json"]
+    assert plan.kept == ()
+    assert len(plan.sweep) == 3
 
 
-def test_newest_per_db_seq_agrees_with_resolve_baseline(tmp_path):
-    """The sweep keeps "the newest run for a db_seq" so that `compare_to=<seq>`
-    still resolves. It must name the SAME file `resolve_baseline` selects —
-    including skipping the values the resolver does not key on (a bool, a
-    string) — or the sweep could remove the resolver's pick."""
+def test_compare_to_seq_still_resolves_the_same_file_for_every_state_in_the_window(
+    tmp_path,
+):
+    """The guarantee the window gives `compare_to=<seq>`: for every DB state
+    with a run inside the window, the resolver selects the same file after the
+    sweep as before it. Here the window holds seq 3's two re-analyses and
+    seq 2's newest run, so seq 2's older run goes and `compare_to=2` still
+    selects the kept one; seq 1 fell out of the window and refuses loudly
+    rather than resolving to something else."""
     from hallucinote.audio.compare import resolve_baseline
 
     analysis = tmp_path / "analysis"
+    _report(analysis, "20260101T000000Z.json", db_seq=1)
+    _report(analysis, "20260102T000000Z.json", db_seq=2)
+    _report(analysis, "20260103T000000Z.json", db_seq=2)
+    _report(analysis, "20260104T000000Z.json", db_seq=3)
+    _report(analysis, "20260105T000000Z.json", db_seq=3)
+    before = {seq: resolve_baseline(analysis, seq) for seq in (1, 2, 3)}
+
+    plan = T.plan_report_sweep(analysis, keep=3, cited={})
+    T.execute_sweep(plan)
+
+    assert _names(plan.sweep) == ["20260102T000000Z.json", "20260101T000000Z.json"]
+    for seq in (2, 3):
+        assert resolve_baseline(analysis, seq) == before[seq]
+    with pytest.raises(ValueError, match=r"db_seq=1;.*\[2, 3\]"):
+        resolve_baseline(analysis, 1)
+
+
+def test_an_older_state_resolves_to_a_run_that_survives_for_another_reason(tmp_path):
+    """Outside the window a state keeps only what is protected on its own terms.
+    Seq 1's newest run goes; its older, pinned run stays, and `compare_to=1`
+    resolves to that one — the documented fallback, not a silent loss."""
+    from hallucinote.audio.compare import resolve_baseline
+
+    analysis = tmp_path / "analysis"
+    pinned = _report(analysis, "20260101T000000Z.json", db_seq=1)
+    _report(analysis, "20260102T000000Z.json", db_seq=1)
+    _report(analysis, "20260103T000000Z.json", db_seq=2)
+    T.report_pin_path(pinned).write_text("")
+
+    plan = T.plan_report_sweep(analysis, keep=1, cited={})
+    T.execute_sweep(plan)
+
+    assert _names(plan.sweep) == ["20260102T000000Z.json"]
+    assert resolve_baseline(analysis, 1) == pinned
+
+
+def test_report_files_lists_reports_oldest_first_and_nothing_else(tmp_path):
+    """The one definition of "a report in this directory", which both the
+    resolver's candidates and a sweep's runs come from: every *.json file but
+    the heartbeat, in name (chronological) order."""
+    analysis = tmp_path / "analysis"
+    _report(analysis, "20260102T000000Z.json")
+    _report(analysis, "20260101T000000Z.json")
+    (analysis / "status.json").write_text(json.dumps({"state": "done"}))
+    T.report_pin_path(analysis / "20260101T000000Z.json").write_text("")
+    (analysis / "notes.txt").write_text("x")
+    (analysis / "folder.json").mkdir()
+
+    assert [p.name for p in T.report_files(analysis)] == [
+        "20260101T000000Z.json", "20260102T000000Z.json",
+    ]
+    assert T.report_files(tmp_path / "missing") == []
+    assert T.report_files(str(analysis)) == T.report_files(analysis)
+
+
+@pytest.mark.parametrize(("report", "expected"), [
+    ({"db_seq": 7}, 7),
+    ({"db_seq": 0}, 0),
+    ({"db_seq": True}, None),
+    ({"db_seq": False}, None),
+    ({"db_seq": "7"}, None),
+    ({"db_seq": 7.0}, None),
+    ({"db_seq": None}, None),
+    ({}, None),
+    ([], None),
+    ("7", None),
+])
+def test_report_db_seq_keys_only_on_an_int_that_is_not_a_bool(report, expected):
+    """`True` would otherwise match seq 1, and a hand-edited string or float
+    names no DB state."""
+    assert T.report_db_seq(report) == expected
+
+
+def test_a_sweep_labels_runs_with_the_shared_db_seq_key(tmp_path):
+    analysis = tmp_path / "analysis"
     _report(analysis, "20260101T000000Z.json", db_seq=7)
-    _report(analysis, "20260102T000000Z.json", db_seq=7)
-    _report(analysis, "20260103T000000Z.json", db_seq=True)
-    _report(analysis, "20260104T000000Z.json", db_seq="7")
+    _report(analysis, "20260102T000000Z.json", db_seq=True)
+    _report(analysis, "20260103T000000Z.json", db_seq="7")
     (analysis / "status.json").write_text(json.dumps({"state": "done"}))
 
     plan = T.plan_report_sweep(analysis, keep=0, cited={})
 
-    assert resolve_baseline(analysis, 7).name in _names(plan.kept)
-    assert _names(plan.kept) == ["20260102T000000Z.json"]
-    assert "status.json" not in _names((*plan.kept, *plan.sweep))
+    runs = {r.path.name: r.db_seq for r in (*plan.kept, *plan.sweep)}
+    assert runs == {
+        "20260101T000000Z.json": 7,
+        "20260102T000000Z.json": None,
+        "20260103T000000Z.json": None,
+    }
 
 
 def test_a_pinned_run_is_never_swept_and_does_not_consume_a_keep_slot(tmp_path):
@@ -566,8 +669,9 @@ def test_a_reachable_run_does_not_consume_a_keep_slot(tmp_path):
     analysis = tmp_path / "analysis"
     _report(analysis, "20260100T000000Z.json")
     _report(analysis, "20260101T000000Z.json")
-    _report(analysis, "20260102T000000Z.json", db_seq=1,
-            baseline="20260101T000000Z.json")
+    holder = _report(analysis, "20260102T000000Z.json", db_seq=1,
+                     baseline="20260101T000000Z.json")
+    T.report_pin_path(holder).write_text("")
 
     plan = T.plan_report_sweep(analysis, keep=1, cited={})
 
@@ -576,16 +680,39 @@ def test_a_reachable_run_does_not_consume_a_keep_slot(tmp_path):
     assert _disposition(plan, "20260100T000000Z.json").reason == "within the keep window"
 
 
+def test_a_window_runs_baseline_does_not_consume_a_keep_slot(tmp_path):
+    """The same holds when the holder is itself only in the window: C takes a
+    slot, its baseline B is reachable rather than working, and the second slot
+    goes to A."""
+    analysis = tmp_path / "analysis"
+    _report(analysis, "20260100T000000Z.json")                            # A
+    _report(analysis, "20260101T000000Z.json")                            # B
+    _report(analysis, "20260102T000000Z.json", baseline="20260101T000000Z.json")  # C
+
+    plan = T.plan_report_sweep(analysis, keep=2, cited={})
+
+    assert plan.sweep == ()
+    b = _disposition(plan, "20260101T000000Z.json")
+    assert (b.disposition, b.reason) == (
+        T.REACHABLE, "compare_to baseline of 20260102T000000Z.json",
+    )
+    assert _disposition(plan, "20260100T000000Z.json").reason == "within the keep window"
+
+
 def test_reachability_is_transitive(tmp_path):
     analysis = tmp_path / "analysis"
     _report(analysis, "20260100T000000Z.json")
     _report(analysis, "20260101T000000Z.json", baseline="20260100T000000Z.json")
-    _report(analysis, "20260102T000000Z.json", db_seq=9,
-            baseline="20260101T000000Z.json")
+    holder = _report(analysis, "20260102T000000Z.json", db_seq=9,
+                     baseline="20260101T000000Z.json")
+    T.report_pin_path(holder).write_text("")
 
     plan = T.plan_report_sweep(analysis, keep=0, cited={})
 
     assert plan.sweep == ()
+    assert _disposition(plan, "20260100T000000Z.json").reason == (
+        "compare_to baseline of 20260101T000000Z.json"
+    )
 
 
 def test_a_swept_runs_baseline_is_not_protected_by_it(tmp_path):
@@ -715,7 +842,7 @@ def test_song_plan_protects_the_baseline_of_a_measurement(tmp_path):
     run = _disposition(plan, "20260101T000000Z.json")
     assert run.disposition == T.REACHABLE
     assert run.reason == "compare_to baseline of measurements/20260103T000000Z.json"
-    assert plan.sweep == ()
+    assert _names(plan.sweep) == ["20260102T000000Z.json"]
 
 
 def test_song_plan_refuses_an_unreadable_measurement(tmp_path):
@@ -786,8 +913,8 @@ def test_an_analysis_run_is_accounted_by_being_a_tracked_runs_baseline(tmp_path)
 
 
 def test_an_uncited_unreferenced_analysis_run_is_unaccounted(tmp_path):
-    """Being the newest for its db_seq keeps a run on disk, but does not
-    account for it in a tracked tree — the rule is stricter than the keep-set."""
+    """Being inside the keep window keeps a run on disk, but does not account
+    for it in a tracked tree — the rule is stricter than the keep-set."""
     song = _song(tmp_path)
     _report(song / "analysis", "20260101T000000Z.json", db_seq=3)
     (song / "analysis" / "status.json").write_text("{}")

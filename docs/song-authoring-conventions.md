@@ -10,6 +10,7 @@ Conventions for authoring `build.py` against the Hallucinote library. Companion 
 - [Authoring API — the helper surface](#authoring-api--the-helper-surface)
 - [Sound design is authorship](#sound-design-is-authorship)
 - [A stage may not emit an unresolved gap](#a-stage-may-not-emit-an-unresolved-gap)
+- [Prose that names a device must be backed by one](#prose-that-names-a-device-must-be-backed-by-one)
 - [Rationale is authorship — the WHY ships in `decisions/`](#rationale-is-authorship--the-why-ships-in-decisions)
 - [Per-part feel (microtiming is authorship)](#per-part-feel-microtiming-is-authorship)
 - [Drum kits: probe, don't assume](#drum-kits-probe-dont-assume)
@@ -279,6 +280,25 @@ worked examples are in
 [`../.prawduct/artifacts/elicitation-and-stage-exit-criteria.md`](../.prawduct/artifacts/elicitation-and-stage-exit-criteria.md).
 
 ---
+
+## Prose that names a device must be backed by one
+
+A `build.py` docstring or comment that names a Live device ("the octave drop rides a
+Shifter envelope") reads as done to every later reader, whether or not anything built it.
+`hallucinote prose-drift <slug>` — and every scaffolded song's build close — checks that
+prose against `captured_session.json` and the DB (#220). A device name from the browser
+inventory cache that neither carries is reported, and so is a sentence calling a built
+device automated when it has no envelope row. It reports only; it never fails a build.
+
+The check does not guess intent. A mention that is legitimately not built — a device you
+tried and cut, a deferred move, a historical note — takes a waiver with its reason, on the
+mention's line or alone on the line before it:
+
+    # hallucinote:allow device-prose -- tried a Shifter here and cut it
+
+A marker without `-- <reason>` suppresses nothing and is itself reported: the reason says
+why the mention stays, and a mention whose reason cannot be written honestly is one to
+correct rather than waive.
 
 ## Rationale is authorship — the WHY ships in `decisions/`
 

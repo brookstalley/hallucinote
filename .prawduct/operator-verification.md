@@ -33,6 +33,25 @@ pending entries when `operator_verification_required: true`.
 
 ---
 
+## #292 A — declared pan is paired with the measured stereo image (2026-09-23) — PENDING
+
+Issue **#292** (Chunk A). The analysis collector recognises pan controls by name
+(`Balance` on Utility, `Pan` on Simpler/Sampler, `Panorama` on Operator) and drops a
+control sitting at its identity (centre) value by its DISPLAY string (`C`, `0`, `0.0`).
+The names came from Live 12.4.5's bundled Push 2 bank definitions and the centre display
+was inferred from DB rows showing `16L` / `2R`, not from a probe. **Visual change: no.**
+**Fingerprint flip: NO** (`server_side/` is outside the handshake).
+
+- [ ] **The names and the centre display.** On a set with a Utility, a Simpler and an
+  Operator: `ableton_device get_parameters` on each, with its pan at centre and then
+  panned. Pass = the pan parameter is named `Balance` / `Pan` / `Panorama`, and at centre
+  its `value_display` is one of `C`, `0`, `0.0`. A different centre string means every
+  untouched Utility would be reported as a pan declaration: add it to `_IDENTITY_DISPLAYS`.
+- [ ] **A real report.** Pan one track's Utility to 50R, render + analyze. Pass = one
+  `image_realizations` row, `axis: position`, whose measured `position` leans right.
+
+---
+
 ## #259 — section tempo and meter are written to their session scenes (2026-09-23) — PENDING
 
 Issue **#259**. The scenes phase now sends `ableton_scene set_tempo` and `set_signature` to

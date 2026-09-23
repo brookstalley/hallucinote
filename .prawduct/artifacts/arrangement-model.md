@@ -116,7 +116,7 @@ rather than built — the umbrella still owes no code:
   device chain, which is where `feedback_sound_is_composition` already puts them.
   Its read side belongs to the mix lenses, beside masking.
 - **And it is in the half-built state this doc warns about.** The MEASURE half
-  shipped with no authoring intent: `DeclaredWidthControl` is a *readback of a
+  shipped with no authoring intent: `DeclaredImageControl` (width and, since #292 A, pan) is a *readback of a
   dialled device parameter*, not a declared spatial intent, so there is nothing
   for the lens to grade the song against — only "here is what the audio did".
   By this doc's own both-sides rule (*"a dimension measured but un-authorable is

@@ -462,7 +462,7 @@ If you both develop and make music on one machine, you are **not** a pure market
 consumer — you run `--plugin-dir` worktrees and the marketplace install is dropped.
 Crossing the dev↔music boundary always costs a re-vendor + full Live restart **by
 construction**, independent of releases. That topology (two worktrees, when to
-`/ableton-mcp-install`) is its own document:
+`/ableton-mode-switch`) is its own document:
 [`docs/dev-vs-use-coexistence.md`](dev-vs-use-coexistence.md) — especially
 [§"The unavoidable boundary crossing"](dev-vs-use-coexistence.md#the-unavoidable-boundary-crossing--make-it-one-command)
 and [§"What makes any topology safe regardless: INS-3W8P"](dev-vs-use-coexistence.md#what-makes-any-topology-safe-regardless-ins-3w8p)

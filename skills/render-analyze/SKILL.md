@@ -66,7 +66,9 @@ Subagent instructions (fill in the args from the invocation):
 >    `compare_to=<seq>` if `--compare` was given. Then poll
 >    `ableton_analysis(action='status', job_id=<job_id>)` until `done` or
 >    `failed`. (`eta_seconds` is null for analyze — just poll.) On `failed`,
->    return the `error`.
+>    return the `error`. A `schema_version` refusal means the `--compare`
+>    baseline was written by an older analyzer: relay it as that, not as a
+>    broken render; `/mix-review` says what to do next.
 > 3. **Return ONLY** (one short block, no full report): from the analyze `done`
 >    status's `report` summary — master true-peak (dBTP), overshoot count,
 >    per-section count, out-of-tolerance reverb count, and the

@@ -114,7 +114,7 @@ Nothing else to clone or track.
 /plugin install hallucinote@hallucinote
 ```
 
-**3. Connect Ableton** — quit Live, run **`/hallucinote:ableton-mcp-install`** (it installs the Remote Script and analyzer, the one thing the plugin can't do for you).
+**3. Connect Ableton** — run **`/hallucinote:ableton-mcp-install`** (on macOS Live can stay open; you restart it afterwards; it installs the Remote Script and analyzer, the one thing the plugin can't do for you).
 Reopen Live and assign **Hallucinote** to a free Control Surface slot in **Preferences → Link, Tempo & MIDI**.
 Restart Claude Code.
 

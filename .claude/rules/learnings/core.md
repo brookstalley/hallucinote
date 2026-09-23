@@ -322,7 +322,7 @@ generous `MCP_TIMEOUT`; a pre-warm hook is best-effort, not the mitigation.**
 
 ### A Live-side change OUTSIDE `_FINGERPRINT_PATHS` ships silently — the handshake won't tell you to re-vendor
 
-**When you change Remote-Script-executed code that is NOT under `_FINGERPRINT_PATHS` (e.g. `analyzer/setup.py`), force the re-vendor (relaunch dev-mode → `/ableton-mcp-install` → reopen Live) and say so in the operator-verification entry, because the server fingerprint does not flip and the version handshake reports `matched` against a STALE vendored Remote Script. (RND-2R9K, 2026-06-21)**
+**When you change Remote-Script-executed code that is NOT under `_FINGERPRINT_PATHS` (e.g. `analyzer/setup.py`), force the re-vendor (`/ableton-mode-switch` → quit and reopen Live) and say so in the operator-verification entry, because the server fingerprint does not flip and the version handshake reports `matched` against a STALE vendored Remote Script. (RND-2R9K, 2026-06-21)**
 
 ### Critic-clean is not PR-ready — Critic and the independent PR reviewer catch different bug classes
 

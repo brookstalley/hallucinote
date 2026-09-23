@@ -1,10 +1,11 @@
-"""``_collect_declared_width_controls`` — the DB walk behind width realization.
+"""``_collect_declared_image_controls`` — the DB walk behind image realization.
 
-This walk is the half of STR-4C8N that cannot live in ``analyze_mix`` (which is
-DB-agnostic by contract), and a real defect shipped inside it: it originally
-walked only tracks, making a width control on a return INVISIBLE rather than
-skipped — which the report would then render as "none recognised" when one was
-authored. These tests pin the walk itself.
+This walk is the half of the image-control pairing that cannot live in
+``analyze_mix`` (which is DB-agnostic by contract), and a real defect shipped
+inside it: it originally walked only tracks, making a width control on a return
+INVISIBLE rather than skipped — which the report would then render as "none
+recognised" when one was authored. These tests pin the walk itself, on both
+image axes.
 """
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ from pathlib import Path
 
 from hallucinote.db import mutations as M
 from hallucinote.db.connection import init_db
-from hallucinote_mcp.server_side.analysis import _collect_declared_width_controls
+from hallucinote_mcp.server_side.analysis import _collect_declared_image_controls
 
 
 def _song_with_devices(tmp_path: Path):
@@ -56,8 +57,9 @@ def _song_with_devices(tmp_path: Path):
 
 def test_collects_only_width_parameters(tmp_path: Path):
     conn = _song_with_devices(tmp_path)
-    controls = _collect_declared_width_controls(conn, "song-1")
+    controls = _collect_declared_image_controls(conn, "song-1")
     assert {c.parameter_name for c in controls} == {"Stereo Width"}
+    assert {c.axis for c in controls} == {"width"}
     # Gain and Drive sit on collected/adjacent devices and must not appear.
     assert len(controls) == 2
 
@@ -67,7 +69,7 @@ def test_translates_db_uuids_to_capture_surface_ids(tmp_path: Path):
     captures by surface index, so an untranslated id would silently join nothing.
     """
     conn = _song_with_devices(tmp_path)
-    controls = _collect_declared_width_controls(conn, "song-1")
+    controls = _collect_declared_image_controls(conn, "song-1")
     by_surface = {c.surface_id: c for c in controls}
     assert set(by_surface) == {"track:3", "return:2"}
     assert by_surface["track:3"].declared_display == "165 %"
@@ -79,7 +81,7 @@ def test_a_return_side_control_is_collected(tmp_path: Path):
     """The regression for the defect that shipped: returns were not walked, so a
     width control on a reverb bus produced no record at all."""
     conn = _song_with_devices(tmp_path)
-    controls = _collect_declared_width_controls(conn, "song-1")
+    controls = _collect_declared_image_controls(conn, "song-1")
     assert any(c.surface_id == "return:2" for c in controls)
 
 
@@ -94,7 +96,7 @@ def test_song_with_no_width_controls_collects_nothing(tmp_path: Path):
     )
     M.set_device_parameter(conn, device_id=dev, name="Drive", value_display="6.0 dB")
     conn.commit()
-    assert _collect_declared_width_controls(conn, "song-2") == []
+    assert _collect_declared_image_controls(conn, "song-2") == []
 
 
 def test_a_control_left_at_unity_is_not_a_declaration(tmp_path: Path):
@@ -120,12 +122,85 @@ def test_a_control_left_at_unity_is_not_a_declaration(tmp_path: Path):
     )
     conn.commit()
 
-    assert _collect_declared_width_controls(conn, "song-1") == []
+    assert _collect_declared_image_controls(conn, "song-1") == []
 
     # The same device, dialled — now it IS a declaration.
     M.set_device_parameter(
         conn, device_id=untouched, name="Stereo Width", value_display="165 %",
     )
     conn.commit()
-    controls = _collect_declared_width_controls(conn, "song-1")
+    controls = _collect_declared_image_controls(conn, "song-1")
     assert [c.declared_display for c in controls] == ["165 %"]
+
+
+# ---------------------------------------------------------------------------
+# The position axis.
+# ---------------------------------------------------------------------------
+
+
+def _song_with_one_track(tmp_path: Path):
+    conn = init_db(tmp_path / "p.db")
+    conn.execute("INSERT INTO songs (id, name) VALUES (?, ?)", ("song-1", "s"))
+    track = M.create_track(conn, song_id="song-1", track_index=4, name="Lead")
+    chain = M.create_device_chain(conn, parent_track_id=track, position=0)
+    return conn, chain
+
+
+def _device(conn, chain, position: int, kind: str, class_name: str, **params):
+    dev = M.create_device(
+        conn, chain_id=chain, position=position, kind=kind,
+        display_name=kind, class_name=class_name,
+    )
+    for name, display in params.items():
+        M.set_device_parameter(
+            conn, device_id=dev, name=name, value_display=display,
+        )
+    return dev
+
+
+def test_a_dialled_pan_is_collected_on_the_position_axis(tmp_path: Path):
+    conn, chain = _song_with_one_track(tmp_path)
+    _device(conn, chain, 1, "Utility", "StereoGain", Balance="30L")
+    _device(conn, chain, 2, "Operator", "Operator", Panorama="12R")
+    _device(conn, chain, 3, "Simpler", "OriginalSimpler", Pan="  1R")
+    conn.commit()
+
+    controls = _collect_declared_image_controls(conn, "song-1")
+
+    by_name = {c.parameter_name: c for c in controls}
+    assert set(by_name) == {"Balance", "Panorama", "Pan"}
+    assert {c.axis for c in controls} == {"position"}
+    assert {c.surface_id for c in controls} == {"track:4"}
+    # Quoted verbatim, as authored — nothing downstream parses the unit.
+    assert by_name["Balance"].declared_display == "30L"
+    assert by_name["Pan"].declared_display == "  1R"
+
+
+def test_a_pan_left_at_centre_is_not_a_declaration(tmp_path: Path):
+    """The pan half of the identity rule: every untouched Utility carries a
+    ``Balance`` at ``C``, and collecting it would hand /mix-review a "declared
+    centre" for a surface nobody placed."""
+    conn, chain = _song_with_one_track(tmp_path)
+    dev = _device(conn, chain, 1, "Utility", "StereoGain", Balance="C")
+    conn.commit()
+    assert _collect_declared_image_controls(conn, "song-1") == []
+
+    M.set_device_parameter(conn, device_id=dev, name="Balance", value_display="50L")
+    conn.commit()
+    assert [c.declared_display for c in _collect_declared_image_controls(
+        conn, "song-1"
+    )] == ["50L"]
+
+
+def test_near_miss_parameters_are_not_collected(tmp_path: Path):
+    """``Spread`` on a Phaser-Flanger spreads notches within a channel; the
+    per-oscillator pans place a voice inside the instrument; ``Mid/Side
+    Balance`` trades mid against side. None of them is an image control, and a
+    substring match would have collected every one."""
+    conn, chain = _song_with_one_track(tmp_path)
+    _device(conn, chain, 1, "PhaserFlanger", "PhaserNew", Spread="75 %")
+    _device(conn, chain, 2, "Wavetable", "InstrumentVector", **{"Osc 1 Pan": "10L"})
+    _device(conn, chain, 3, "Analog", "UltraAnalog", **{"AMP1 Pan": "1R"})
+    _device(conn, chain, 4, "Utility", "StereoGain", **{"Mid/Side Balance": "40 %"})
+    conn.commit()
+    assert _collect_declared_image_controls(conn, "song-1") == []

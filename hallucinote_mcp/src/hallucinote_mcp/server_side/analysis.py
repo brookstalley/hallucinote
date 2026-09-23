@@ -59,9 +59,10 @@ logger = logging.getLogger("hallucinote_mcp.analysis")
 # gated by runs_server_side=True).
 try:
     from hallucinote.audio import (
+        IMAGE_CONTROL_PARAMETERS,
         DeclaredEnvelope,
+        DeclaredImageControl,
         DeclaredReverbSend,
-        DeclaredWidthControl,
         SectionEnergy,
         SectionWindow,
         TempoSegment,
@@ -104,7 +105,8 @@ except ImportError:  # pragma: no cover - exercised in Live's vendored env
     DeclaredEnvelope = None  # type: ignore[assignment, misc]
     DeclaredReverbSend = None  # type: ignore[assignment, misc]
     DeclaredSpeech = None  # type: ignore[assignment, misc]
-    DeclaredWidthControl = None  # type: ignore[assignment, misc]
+    DeclaredImageControl = None  # type: ignore[assignment, misc]
+    IMAGE_CONTROL_PARAMETERS = {}  # type: ignore[assignment]
     SectionEnergy = None  # type: ignore[assignment, misc]
     SectionWindow = None  # type: ignore[assignment, misc]
     TempoSegment = None  # type: ignore[assignment, misc]
@@ -315,31 +317,33 @@ def _collect_declared_sends(
     ]
 
 
-# Device parameters that are stereo-WIDTH controls. Deliberately a small closed
-# set of exact names rather than a substring match: "Spread" on a Phaser-Flanger
-# spreads notch frequencies WITHIN a channel and is not a width control at all —
-# mistaking it for one is the exact confusion that made a wet flanger read as
-# stereo when the stem was bit-exact mono (STR-4C8N). Add names here only after
-# confirming the parameter moves the L/R image.
-_WIDTH_PARAMETER_NAMES = frozenset({"Stereo Width"})
+# Which parameter names count as image controls, and on which axis, is
+# ``hallucinote.audio.IMAGE_CONTROL_PARAMETERS`` — one table, shared with the
+# scope note every report carries, so what this walk collects and what the report
+# says it collects cannot drift apart.
 
-# Unity width — Live's Utility default. A pull writes a row for EVERY parameter
-# Live reports on a device, not only the ones an author touched, so presence in
-# the DB is not evidence of intent: without this filter every untouched Utility
-# in the song contributes a "declared 100 %" row, and a naturally wide stem
-# carrying one presents to /mix-review as `declared 100 % / measured -3 dB` — a
-# contradiction with an intent nobody expressed. The cost is the reverse case: a
-# width DELIBERATELY held at unity is indistinguishable from an untouched one and
-# is not listed. That asymmetry is the right way round — the lens exists to
-# surface contradictions with real intent, and a fabricated declaration
-# manufactures them.
-_UNITY_WIDTH_DISPLAYS = frozenset({"100 %", "100%", "100.0 %", "100.0%", "100"})
+# Each axis's identity value — the setting that leaves the image alone. A pull
+# writes a row for EVERY parameter Live reports on a device, not only the ones an
+# author touched, so presence in the DB is not evidence of intent: without this
+# filter every untouched Utility in the song contributes a "declared 100 %" and a
+# "declared C" row, and a naturally wide or off-centre stem carrying one presents
+# to /mix-review as a contradiction with an intent nobody expressed. The cost is
+# the reverse case: a width DELIBERATELY held at unity, or a pan deliberately
+# left centred, is indistinguishable from an untouched one and is not listed.
+# That asymmetry is the right way round — the lens exists to surface
+# contradictions with real intent, and a fabricated declaration manufactures
+# them. Live shows pans as "16L" / "2R" / "C"; "0" and "0.0" cover a pan whose
+# display is a bare number.
+_IDENTITY_DISPLAYS: dict[str, frozenset[str]] = {
+    "width": frozenset({"100 %", "100%", "100.0 %", "100.0%", "100"}),
+    "position": frozenset({"C", "0", "0.0"}),
+}
 
 
-def _collect_declared_width_controls(
+def _collect_declared_image_controls(
     conn: sqlite3.Connection, song_id: str,
-) -> list[DeclaredWidthControl]:
-    """Lift dialled stereo-width device params into ``DeclaredWidthControl``.
+) -> list[DeclaredImageControl]:
+    """Lift dialled stereo width and pan params into ``DeclaredImageControl``.
 
     Mirrors ``_collect_declared_sends``: the DB is keyed by UUID, captures by
     surface index, so the translation happens HERE and ``analyze_mix`` stays
@@ -349,34 +353,38 @@ def _collect_declared_width_controls(
     attaches the recognition-scope note to EVERY report, not just the zero case,
     so a partial list never reads as a complete one:
 
-    * Only names in :data:`_WIDTH_PARAMETER_NAMES` are recognised.
+    * Only names in ``IMAGE_CONTROL_PARAMETERS`` are recognised, each on the
+      axis that table gives it.
     * Only TOP-LEVEL devices on tracks and returns are walked —
       ``get_devices_for_track`` / ``get_devices_for_return`` do not recurse into a
       rack's nested chains, so a Utility inside an Instrument or Audio Effect Rack
       is invisible here. Widening this means a nested-chain walk; until then the
       honest claim is the narrow one.
-    * A control at unity (:data:`_UNITY_WIDTH_DISPLAYS`) is not a declaration —
-      see that constant for why presence in the DB is not evidence of intent.
+    * A control at its axis's identity value (:data:`_IDENTITY_DISPLAYS`) is not
+      a declaration — see that constant for why presence in the DB is not
+      evidence of intent.
     """
-    controls: list[DeclaredWidthControl] = []
+    controls: list[DeclaredImageControl] = []
 
     def _collect(surface: str | None, devices) -> None:
         if surface is None:
             return
         for device in devices:
             for param in Q.get_device_parameters(conn, device["id"]):
-                if param["name"] not in _WIDTH_PARAMETER_NAMES:
+                axis = IMAGE_CONTROL_PARAMETERS.get(param["name"])
+                if axis is None:
                     continue
                 display = param["value_display"]
                 if display is None:
                     continue
-                if str(display).strip() in _UNITY_WIDTH_DISPLAYS:
+                if str(display).strip() in _IDENTITY_DISPLAYS[axis]:
                     continue
-                controls.append(DeclaredWidthControl(
+                controls.append(DeclaredImageControl(
                     surface_id=surface,
                     device_name=str(device["display_name"]),
                     parameter_name=str(param["name"]),
                     declared_display=str(display),
+                    axis=axis,
                 ))
 
     for track in Q.get_tracks_for_song(conn, song_id):
@@ -384,7 +392,7 @@ def _collect_declared_width_controls(
             _track_surface(conn, track["id"]),
             Q.get_devices_for_track(conn, track["id"]),
         )
-    # Returns too: a width control on a reverb/delay bus is an ordinary move, and
+    # Returns too: an image control on a reverb/delay bus is an ordinary move, and
     # collecting only tracks would make it INVISIBLE rather than skipped — a
     # silent drop, which reads to the caller as "nothing declared".
     for ret in Q.get_returns_for_song(conn, song_id):
@@ -762,7 +770,7 @@ def analyze_handler(
         song_id = song["id"] if song is not None else None
         declared_sends = _collect_declared_sends(conn, song_id) if song_id else []
         declared_envelopes = _collect_declared_envelopes(conn, song_id) if song_id else []
-        declared_widths = _collect_declared_width_controls(conn, song_id) if song_id else []
+        declared_images = _collect_declared_image_controls(conn, song_id) if song_id else []
         sections = _collect_sections(conn, song_id) if song_id else []
         declared_energy = _collect_declared_energy(conn, song_id) if song_id else []
         tempo_map = _collect_tempo_map(conn, song_id) if song_id else []
@@ -812,7 +820,7 @@ def analyze_handler(
             captures_path,
             declared_reverb_sends=declared_sends,
             declared_envelopes=declared_envelopes,
-            declared_width_controls=declared_widths,
+            declared_image_controls=declared_images,
             sections=sections,
             declared_energy=declared_energy,
             # The dialogue track and its turns, when the caller named one. The

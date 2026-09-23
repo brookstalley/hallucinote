@@ -257,6 +257,13 @@ on **Standard as well as Suite**. `/mix-review` reads rendered audio and **needs
 Live** (Suite, or the M4L add-on) — so without Max for Live, this is the intent
 read you have.
 
+**Stereo placement and movement are not read here.** Pan and width live in the
+mixer and the device chain, not in the notes, so there is no symbolic stereo
+lens. Answer a "where does it sit / does it move?" question from the part's
+authored pan or width envelope in `build.py`, and hand the realized image to
+`/mix-review`, which reads it (`image_realizations`, and per-section
+`imaging.position` for movement).
+
 ## Honest confidence — caveats you MUST carry
 
 - **You're reading the score, not hearing it.** Density/layering on paper

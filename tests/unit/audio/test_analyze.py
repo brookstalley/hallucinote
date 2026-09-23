@@ -1690,6 +1690,94 @@ def test_per_section_stems_carry_imaging(tmp_path: Path):
     assert payload["per_section"][0]["stems"][0]["imaging"] is not None
 
 
+def _panned(x: np.ndarray, degrees: float) -> np.ndarray:
+    """A mono source placed with a constant-power pan: 0 deg is hard left,
+    90 hard right. Measured ``position`` is ``-cos(2 * theta)``."""
+    theta = np.radians(degrees)
+    return np.stack([np.cos(theta) * x, np.sin(theta) * x], axis=1).astype(
+        np.float32
+    )
+
+
+def test_a_declared_centre_pan_beside_a_hard_left_stem_is_evidence_not_a_finding(
+    tmp_path: Path,
+):
+    """End to end: the declaration arrives as an argument, the stem is measured,
+    and the report sets the two side by side. The row is the whole output —
+    declaring the pan changes no finding, because the pairing does not grade."""
+    from hallucinote.audio import DeclaredImageControl
+
+    x = pink_noise(4.0)[:, 0]
+    lead = _panned(x, 10.0)  # position -cos(20 deg), about -0.94
+    captures_dir = _write_synthetic_capture(
+        tmp_path,
+        stems=[("track:1", "Lead", lead)],
+        master_audio=lead,
+        start_at_beat=0.0,
+        stop_at_beat=8.0,
+    )
+    declared = [DeclaredImageControl(
+        surface_id="track:1", device_name="Utility", parameter_name="Balance",
+        declared_display="C", axis="position",
+    )]
+
+    with_pan = analyze_mix(
+        captures_dir, declared_image_controls=declared, analyze_imaging=True
+    )
+    without = analyze_mix(captures_dir, analyze_imaging=True)
+
+    (row,) = with_pan.image_realizations
+    assert row.axis == "position"
+    assert row.declared_display == "C"
+    assert row.position == pytest.approx(-np.cos(np.radians(20.0)), abs=0.02)
+    assert without.image_realizations == []
+    assert with_pan.findings == without.findings
+
+    payload = with_pan.to_json_dict()
+    (wire,) = payload["image_realizations"]
+    assert wire["position"] < -0.9
+    assert "severity" not in wire
+    json.dumps(payload, allow_nan=False)
+
+
+def test_per_section_position_reads_as_a_trajectory(tmp_path: Path):
+    """"Does the pad move across the break?" is answerable from data the
+    section path already measures: ``per_section[].stems[].imaging.position``,
+    read in section order, IS the trajectory. No new measurement, only a read."""
+    x = pink_noise(8.0)[:, 0]
+    half = len(x) // 2
+    pad = np.concatenate([_panned(x[:half], 10.0), _panned(x[half:], 80.0)])
+    captures_dir = _write_synthetic_capture(
+        tmp_path,
+        stems=[("track:1", "Pad", pad)],
+        master_audio=pad,
+        start_at_beat=0.0,
+        stop_at_beat=16.0,
+    )
+    sections = [
+        SectionWindow(name="verse", start_beat=0.0, end_beat=8.0),
+        SectionWindow(name="break", start_beat=8.0, end_beat=16.0),
+    ]
+
+    payload = analyze_mix(
+        captures_dir, sections=sections, analyze_imaging=True
+    ).to_json_dict()
+
+    trajectory = [
+        (
+            section["section_name"],
+            next(
+                st for st in section["stems"] if st["track_id"] == "track:1"
+            )["imaging"]["position"],
+        )
+        for section in payload["per_section"]
+    ]
+    assert [name for name, _ in trajectory] == ["verse", "break"]
+    verse, brk = (pos for _, pos in trajectory)
+    assert verse < -0.9
+    assert brk > 0.9
+
+
 def test_analyze_mix_passes_stem_gains_as_linear_gains(tmp_path: Path):
     """The gain UNIT is a seam, and a seam is what nobody owns by default.
 

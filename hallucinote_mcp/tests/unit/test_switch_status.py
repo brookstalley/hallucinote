@@ -18,8 +18,22 @@ import pytest
 from hallucinote_mcp import compute_version_for, install_ops as ops, install_paths as P
 from hallucinote_mcp.cli import main, switch_status as S
 
-_GIT = shutil.which("git")
-needs_git = pytest.mark.skipif(_GIT is None, reason="git not on PATH")
+
+def _working_git() -> str | None:
+    """A git that actually runs. A present-but-broken one (macOS's /usr/bin/git
+    shim before the Xcode licence is accepted) is treated as absent."""
+    found = shutil.which("git")
+    if found is None:
+        return None
+    try:
+        ok = subprocess.run([found, "--version"], capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return found if ok.returncode == 0 else None
+
+
+_GIT = _working_git()
+needs_git = pytest.mark.skipif(_GIT is None, reason="no working git on PATH")
 
 
 @pytest.fixture(autouse=True)

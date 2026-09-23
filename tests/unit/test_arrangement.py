@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from hallucinote.arrangement import Arrangement, Motif, vary
+from hallucinote.constraint import Constraint, ConstraintFinding, analyze_constraints
 from hallucinote.db import init_db, mutations as M, queries as Q
 from hallucinote.generators import variations as V
 from hallucinote.meter import BarGrid, MeterMap
@@ -711,6 +712,96 @@ def test_a_single_meter_song_reads_exactly_as_it_did():
     melody = arr.section_melody_inputs()
     assert melody[0].bars == BarGrid.uniform(4.0, 32.0)
     assert melody[1].bars == BarGrid.uniform(4.0, 64.0)
+
+
+# ==========================================================================
+# The declared-constraint bridge
+# ==========================================================================
+
+
+def _constraint_arrangement() -> Arrangement:
+    arr = Arrangement()
+    arr.section(
+        "verse", function="verse", bars=2, key="E", mode="Harmonic Minor",
+        layers={"Lead": [_n(64, 0.0, 2.0), _n(66, 5.0)], "Drums": KICK},
+    )
+    arr.section("break", function="break", bars=1, layers={"Bass": BASS})
+    return arr
+
+
+def test_the_constraint_bridge_tags_every_note_with_its_track():
+    inputs = _constraint_arrangement().section_constraint_inputs()
+    assert [(n["track"], n["pitch"]) for n in inputs[0].notes] == [
+        ("Lead", 64), ("Lead", 66), ("Drums", 36), ("Drums", 36),
+    ]
+    assert {n["track"] for n in inputs[1].notes} == {"Bass"}
+
+
+def test_the_constraint_bridge_keeps_start_beats_section_relative():
+    """The ctx's bar reads assume beat 0 is the section's first downbeat; assert it
+    rather than trusting the layer convention."""
+    inputs = _constraint_arrangement().section_constraint_inputs()
+    assert [n["start_beats"] for n in inputs[1].notes] == [0.0, 2.0]
+    verse = inputs[0]
+    lead = [n for n in verse.notes if n["track"] == "Lead"]
+    assert [verse.ctx.bar_of(n) for n in lead] == [1, 2]
+    assert inputs[1].ctx.bar_of(inputs[1].notes[0]) == 3
+
+
+def test_the_constraint_bridge_carries_the_declared_key_and_mode():
+    verse, brk = _constraint_arrangement().section_constraint_inputs()
+    assert (verse.ctx.section, verse.ctx.start_bar, verse.ctx.end_bar) == ("verse", 1.0, 3.0)
+    assert (verse.ctx.key_pc, verse.ctx.mode) == (4, "Harmonic Minor")
+    # A section that declared no key yields None rather than raising or inventing one.
+    assert (brk.ctx.key_pc, brk.ctx.mode) == (None, None)
+
+
+def test_the_constraint_bridge_never_touches_the_stored_layers():
+    arr = _constraint_arrangement()
+    inputs = arr.section_constraint_inputs()
+    inputs[0].notes[0]["pitch"] = 0
+    inputs[0].notes[0]["tags"].append("touched")
+    placed = arr.plan()
+    assert all("track" not in n for p in placed for ns in p.layers.values() for n in ns)
+    assert placed[0].layers["Lead"][0]["pitch"] == 64
+    assert placed[0].layers["Lead"][0]["tags"] == []
+
+
+def test_the_constraint_bridge_carries_each_section_s_own_bar_grid():
+    inputs = _mixed_meter_arrangement().section_constraint_inputs()
+    assert inputs[0].ctx.bars.bar_lengths == pytest.approx((4.0, 4.0, 4.0, 4.0))
+    assert inputs[1].ctx.bars.bar_lengths == pytest.approx((7.0,))
+    assert inputs[2].ctx.bars.bar_lengths == pytest.approx((4.0, 4.0, 4.0, 4.0))
+    hang = inputs[1]
+    assert hang.ctx.is_strong_beat({**hang.notes[0], "start_beats": 3.5})
+
+
+def test_the_constraint_bridge_follows_the_layout_start_bar():
+    inputs = _constraint_arrangement().section_constraint_inputs(start_bar=17)
+    assert [(i.ctx.start_bar, i.ctx.end_bar) for i in inputs] == [(17.0, 19.0), (19.0, 20.0)]
+    assert inputs[0].ctx.bar_of(inputs[0].notes[1]) == 18
+
+
+def test_a_song_s_rule_runs_over_the_bridge_end_to_end():
+    """A predicate the song writes, scoped by track, found where it broke."""
+    def lead_avoids_the_tonic_on_strong_beats(notes, ctx):
+        hits = [n for n in notes if n["track"] == "Lead" and ctx.key_pc is not None
+                and n["pitch"] % 12 == ctx.key_pc and ctx.is_strong_beat(n)]
+        if not hits:
+            return None
+        return ConstraintFinding(
+            kind="tonic-landed", severity="warning", section=ctx.section,
+            detail=f"the Lead lands on the tonic at bar {ctx.bar_of(hits[0])} — intended?",
+            track="Lead",
+        )
+
+    report = analyze_constraints(
+        _constraint_arrangement().section_constraint_inputs(),
+        [Constraint("tonic-withheld", "the lead never lands on E", lead_avoids_the_tonic_on_strong_beats)],
+    )
+    assert [(v.section, v.detail) for v in report.violations] == [
+        ("verse", "the Lead lands on the tonic at bar 1 — intended?"),
+    ]
 
 
 # ==========================================================================

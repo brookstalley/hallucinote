@@ -38,6 +38,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from hallucinote.constraint.lens import ConstraintCtx, SectionConstraint
 from hallucinote.db import mutations as M, queries as Q
 from hallucinote.melody.lens import SectionMelody
 from hallucinote.melody.profile import MelodicProfile
@@ -500,6 +501,44 @@ class Arrangement:
             )
             for p in self.plan(start_bar=start_bar)
         ]
+
+    def section_constraint_inputs(
+        self, *, start_bar: int = 1
+    ) -> list[SectionConstraint]:
+        """Adapt the planned sections into declared-constraint inputs (the
+        ``PlacedSection -> SectionConstraint`` bridge, parallel to
+        ``section_melody_inputs``). Feed the result, with the song's own
+        constraints, to ``constraint.analyze_constraints``.
+
+        Each section's layers are flattened into one note surface, every note a
+        copy tagged with ``track`` = its layer name, so a predicate can scope
+        itself to one line or exclude one; the stored layers are never touched.
+        Note ``start_beats`` stay 0-based within the section, which is what the
+        context's bar reads assume. The context carries the section's own bar
+        grid, read from the meter map, and its declared key and mode — ``None``
+        for a section that declared no key.
+
+        A pure passthrough: the constraints live in ``build.py`` and are never
+        stored on the arrangement.
+        """
+        meter_map = self.meter_map_at(start_bar)
+        inputs: list[SectionConstraint] = []
+        for p in self.plan(start_bar=start_bar):
+            notes = tuple(
+                {**note, "track": track}
+                for track, layer in p.layers.items()
+                for note in _copy_notes(layer)
+            )
+            ctx = ConstraintCtx(
+                section=p.name,
+                start_bar=float(p.start_bar),
+                end_bar=float(p.end_bar),
+                bars=meter_map.grid_for(p.start_bar, p.end_bar),
+                key_pc=p.key_pc,
+                mode=p.mode.name if p.mode else None,
+            )
+            inputs.append(SectionConstraint(ctx=ctx, notes=notes))
+        return inputs
 
     def section_recurrence_inputs(
         self, *, start_bar: int = 1

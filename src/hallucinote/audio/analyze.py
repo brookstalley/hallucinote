@@ -956,6 +956,7 @@ def _measure_sections(
         ]
         masking_pairs = []
         bed_masking = []
+        masking_ceiling_hz = None
         if analyze_masking:
             # Reconstruct mix-level before masking (captures are pre-fader, F1).
             # Empty stem_gains is a no-op, so synthetic fixtures are unaffected.
@@ -966,6 +967,7 @@ def _measure_sections(
             )
             masking_pairs = mres.pairs
             bed_masking = mres.bed
+            masking_ceiling_hz = mres.ceiling_hz
         # Timing and cross-rhythm share the window's grid geometry and C7's
         # swing read, so compute the geometry once and thread it to both. The
         # swing ratios feed cross-rhythm's swing-deference (its one cross-module
@@ -1041,6 +1043,7 @@ def _measure_sections(
             attribution=band_attribution(sliced_stems, capture.sample_rate),
             masking=masking_pairs,
             bed_masking=bed_masking,
+            masking_ceiling_hz=masking_ceiling_hz,
             timing=timing,
             cross_rhythm=cross_rhythm,
             phasing=phasing,

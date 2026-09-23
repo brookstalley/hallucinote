@@ -24,6 +24,7 @@ from hallucinote.audio import (
     analyze_mix,
 )
 from hallucinote.audio.analyze import _derive_findings
+from hallucinote.audio.bark import bark_ceiling_hz
 from hallucinote.audio.reconcile import (
     SumReconciliation,
     master_is_not_stem_sum,
@@ -946,6 +947,10 @@ def test_analyze_mix_populates_section_masking_when_enabled(tmp_path: Path):
     assert "bed_masking" in sec_json
     if sec_json["bed_masking"]:
         assert "maskee_surface_name" in sec_json["bed_masking"][0]
+    # #502: the section states the ceiling its masking evidence stops at,
+    # end to end — null when masking is off.
+    assert sec_json["masking_ceiling_hz"] == bark_ceiling_hz(SAMPLE_RATE)
+    assert off.to_json_dict()["per_section"][0]["masking_ceiling_hz"] is None
 
 
 def test_analyze_mix_populates_section_timing_when_enabled(tmp_path: Path):

@@ -201,6 +201,11 @@ For each section, you have:
   the **summed** bed. This catches *distributed*
   buildup a single pair misses ("Organ buried 0.98 in mud" = it's clear against
   any one part but drowned by everything together — the classic mud problem).
+- `masking_ceiling_hz` — the highest frequency the masking analysis measured (the
+  Bark grid's top edge: 15.5 kHz at 44.1/48 kHz). Every masking fraction and
+  `dominant_band` label covers only the span below it; true air above it is not
+  assessed, so never read a clean masking report as a clean top end. `null` when
+  masking did not run.
 - `timing` — per-part onset-vs-grid feel (the read-side counterpart to the
   `feel` generator). `mean_drift_beats` (< 0 pushed/ahead, > 0 dragged/behind),
   `drift_stdev_beats` (tightness — lower = machine-tight, higher = loose/human),

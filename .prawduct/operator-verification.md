@@ -33,6 +33,30 @@ pending entries when `operator_verification_required: true`.
 
 ---
 
+## #478 — `--verify-perform` reads a performed arc back across its span (2026-09-23) — PENDING
+
+Issue **#478**. `push_cli execute --verify-perform` (opt-in) seeks the STOPPED transport to
+~3 beats per recorded perform arc and reads the parameter there, then compares the reading
+with the authored curve. The whole technique rests on one unprobed premise: **a seek on a
+stopped transport makes an automated parameter read its lane's value at that beat.** The
+unit suite fakes exactly that, so it proves the verdict logic and nothing about Live.
+**Visual change: no.** **Fingerprint flip: NO.** Push-side only, and the reads use
+existing actions.
+
+- [ ] **The premise holds.** In a set with one performed volume ramp (e.g. 0.4 → 0.8 over
+  a bar on a group track), stop the transport, seek to the ramp's midpoint, and read the
+  parameter. Pass = it reads ~0.6, not the static value or the last-played value. If it
+  does not, every `verified` verdict is meaningless: disable the flag and reopen #478.
+- [ ] **A real run.** `execute --verify-perform` on that set. Pass = the arc reads
+  `verified`, the cost line is printed before the first seek, and the playhead ends where
+  it started. Then hand-edit the lane in Live to a flat line and re-run: pass = `diverged`,
+  and the perform phase reports INCOMPLETE.
+- [ ] **The latch case.** Touch any automated control so Live shows "Back to Arrangement",
+  then run it again. Pass = every arc reads `unverifiable`, no seek is issued, and nothing
+  un-latches.
+
+---
+
 ## #487 — the ruff I001/UP sweep flips the Remote Script fingerprint (2026-09-23) — PENDING
 
 Issue **#487**. One mechanical `ruff check --fix` commit touched files under

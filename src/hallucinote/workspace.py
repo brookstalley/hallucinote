@@ -60,6 +60,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -465,6 +466,50 @@ def resolve_song_dir(slug: str, *, start: Path | str | None = None) -> Path:
     ``songs/<slug>`` relative path, preserving historical behavior.
     """
     return resolve_song_dir_explained(slug, start=start).song_dir
+
+
+def enumerate_song_slugs(
+    has_song: Callable[[Path], bool], *, start: Path | str | None = None,
+) -> list[str]:
+    """Every song under the songs root that satisfies ``has_song``, sorted.
+
+    The slug-less counterpart of :func:`resolve_song_dir`, and the one place a
+    caller enumerating songs finds the songs root. ``has_song`` is the caller's
+    per-song test (a captures CLI wants a ``captures/`` directory, an evidence
+    CLI an ``analysis/`` or ``measurements/`` one); the ROOT is not the caller's
+    to choose, because it must be the root the per-slug resolver writes to.
+
+    It follows :func:`resolve_song_dir`'s precedence as far as a slug-less
+    question can — ``$HALLUCINOTE_SONGS_ROOT``, then a ``hallucinote.toml``
+    marker found above OR (unambiguously) below, then the legacy ``songs/`` —
+    because the two must agree on WHERE songs live. If this enumerated a
+    different root than the per-slug resolver, a ``--all`` sweep would scan a
+    directory renders never write to and silently prune nothing.
+    ``descend=True`` is what keeps the two in step for the descent.
+
+    **The one divergence, deliberate.** The resolver's holder step picks the
+    workspace that *holds the slug*, which can be a SIBLING of the start
+    directory (the two-repo topology). That test is slug-keyed by construction,
+    so an enumerator cannot apply it: there is no slug to hold. Enumeration
+    therefore answers for the workspace this session is in or above, and a
+    sibling songs repo is out of its scope — ``--all`` acts on what it can see,
+    never on what it guessed at. Naming the song resolves through the full
+    precedence and does reach the sibling.
+
+    A single-song workspace reports its own slug, without consulting
+    ``has_song``: the marker's directory IS the song.
+    """
+    env = os.environ.get(ENV_SONGS_ROOT)
+    if env:
+        root = Path(env)
+    else:
+        ws = find_workspace(start, descend=True)
+        if ws is not None and ws.layout == LAYOUT_SONG:
+            return [ws.slug] if ws.slug else []
+        root = (ws.root / ws.songs_root) if ws is not None else Path(_LEGACY_SONGS_ROOT)
+    if not root.is_dir():
+        return []
+    return sorted(p.name for p in root.iterdir() if p.is_dir() and has_song(p))
 
 
 def _looks_built(song_dir: Path) -> bool:

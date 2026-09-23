@@ -201,6 +201,27 @@ def test_prune_all_walks_every_song(workspace):
         assert len(list((workspace / "songs" / slug / "analysis").iterdir())) == 1
 
 
+def test_all_enumerates_songs_with_either_evidence_directory(workspace):
+    """A song whose only evidence is measurements/ is still an evidence song;
+    one with only captures/ is not."""
+    _song(workspace, "analysed")
+    (workspace / "songs" / "measured" / "measurements").mkdir(parents=True)
+    (workspace / "songs" / "rendered" / "captures").mkdir(parents=True)
+
+    assert evidence_cli.discover_song_slugs() == ["analysed", "measured"]
+
+
+def test_all_follows_the_songs_root_env_var(workspace, monkeypatch):
+    """`--all` must enumerate the root `resolve_song_dir` resolves per-slug,
+    which honours $HALLUCINOTE_SONGS_ROOT before any marker."""
+    elsewhere = workspace / "elsewhere"
+    (elsewhere / "gamma" / "analysis").mkdir(parents=True)
+    _song(workspace, "decoy")
+    monkeypatch.setenv("HALLUCINOTE_SONGS_ROOT", str(elsewhere))
+
+    assert evidence_cli.discover_song_slugs() == ["gamma"]
+
+
 def test_prune_refuses_an_unknown_song(workspace, capsys):
     assert evidence_cli.main(["prune", "--song", "nope"]) == 2
     assert "no song directory" in capsys.readouterr().err

@@ -16,15 +16,30 @@ measurement survives.
 
 **Which reports are never swept.** The MixReports are durable, but not all of
 them are load-bearing: a report is referenced by a decision that CITES it (it
-lives in ``measurements/``), by a later report that names it as its
-``compare_to`` baseline, or by ``resolve_baseline`` as the newest report for its
-``db_seq``. :func:`plan_report_sweep` gives every run under ``analysis/`` one of
-four dispositions — **cited**, **reachable**, **pinned**, **working** — and only
-a *working* run is ever removed. Reachability, not recency, computes the
-keep-set, because reports are cross-referenced: a recency window would delete
-the baseline a delta report's provenance points at. ``measurements/`` is never
-a sweep target at all. The written rule is ``docs/song-authoring-conventions.md``
-→ *Filesystem layout*.
+lives in ``measurements/``) or by a retained report that names it as its
+``compare_to`` baseline. :func:`plan_report_sweep` gives every run under
+``analysis/`` one of four dispositions — **cited**, **reachable**, **pinned**,
+**working** — and only a *working* run is ever removed. Reachability, not
+recency, protects a run, because reports are cross-referenced: a recency window
+alone would delete the baseline a delta report's provenance points at.
+``measurements/`` is never a sweep target at all. The written rule is
+``docs/song-authoring-conventions.md`` → *Filesystem layout*.
+
+**Decision: being the newest run for a ``db_seq`` is not a protection.**
+Protecting it would keep ``compare_to=<seq>`` resolving for every DB state
+forever, but in the mix-review loop every run follows a build, so every run
+carries its own ``db_seq`` and is the newest for it. The rule would protect
+every run, the window would bound only re-analyses of one DB state, and
+``analysis/`` would grow by a run a session (the growth this sweep exists to
+bound) while the sweep reported "nothing to prune". So the keep window is what
+holds a DB state. ``compare_to=<seq>`` keeps resolving to the same file for
+every state with a run inside the window: the window takes working runs newest
+first, so that state's newest run is inside it too, or is protected. An older
+state falls to the window. Once its runs are swept, ``compare_to=<seq>``
+refuses and names the seqs that remain; if an older run of that state survives
+for another reason (cited, pinned, a kept run's baseline), it resolves to that
+one. Pin a run to hold a state past the window, or compare against an explicit
+path.
 
 **Plan then execute**, mirroring the sync layer's discipline: :func:`plan_sweep`
 (and :func:`plan_report_sweep`) resolves and classifies EVERY take or run while
@@ -377,8 +392,8 @@ class ReportRun:
 
     path: Path
     size_bytes: int
-    # The report's ``db_seq`` when it is an int — the only values
-    # ``resolve_baseline`` keys on. None for pre-tagging or malformed values.
+    # The report's ``db_seq`` per :func:`report_db_seq`; None for pre-tagging
+    # or malformed values. Shown to the operator, never a protection.
     db_seq: int | None
     # Every ``compare_to.baseline.ref`` the report carries, verbatim.
     baseline_refs: tuple[str, ...]
@@ -442,30 +457,41 @@ def ref_basename(ref: str) -> str:
     return ref.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
 
 
-def _db_seq(report: dict) -> int | None:
-    # The same key test as ``audio.compare.resolve_baseline`` — an int that is
-    # not a bool. The two MUST agree: if this sweep keyed on a value the
-    # resolver ignores (or vice versa), "the newest run for this db_seq" would
-    # name a different file from the one the resolver selects, and the sweep
-    # could remove the resolver's pick. ``test_takes`` pins the agreement.
+def report_db_seq(report: object) -> int | None:
+    """The ``db_seq`` a parsed MixReport is keyed on, or None.
+
+    Only an int that is not a bool is a key: a pre-tagging report's null, a
+    hand-edited string, and ``true`` (which Python would otherwise let match
+    seq 1) all name no DB state. The single definition —
+    ``audio.compare.resolve_baseline`` selects baselines with it and a report
+    sweep labels runs with it.
+    """
+    if not isinstance(report, dict):
+        return None
     seq = report.get("db_seq")
     if isinstance(seq, int) and not isinstance(seq, bool):
         return seq
     return None
 
 
-def _report_files(directory: Path) -> list[Path]:
-    """The report files in ``directory``, oldest first by name.
+def report_files(directory: Path | str) -> list[Path]:
+    """The report files in ``directory``, oldest first; ``[]`` when it is absent.
 
-    ``status.json`` is the analyze handler's heartbeat, not a report
-    (``compare.resolve_baseline`` excludes it by name too). Filenames are
-    ISO-8601 UTC, so name order is chronological — and it is the order
-    ``resolve_baseline`` scans in, which is what makes "latest wins" agree.
+    The single definition of "a report in this directory" — every ``*.json``
+    file except ``status.json``, the analyze handler's heartbeat.
+    ``audio.compare.resolve_baseline`` draws its candidates from here and a
+    report sweep its runs, so the resolver can never select a file the sweep
+    did not classify. Filenames are ISO-8601 UTC, so name order is
+    chronological, which is what lets the resolver's "latest wins" scan in
+    this order. Lives here rather than beside the resolver because this module
+    is imported on the render path and must stay stdlib-only, and
+    ``hallucinote.audio`` loads numpy.
     """
-    if not directory.is_dir():
+    root = Path(directory)
+    if not root.is_dir():
         return []
     return sorted(
-        p for p in directory.glob("*.json")
+        p for p in root.glob("*.json")
         if p.is_file() and p.name != STATUS_FILENAME
     )
 
@@ -486,14 +512,16 @@ def plan_report_sweep(
       cited). A cited run belongs in ``measurements/``; the reason says whether
       a copy is already there.
     - **pinned** — :func:`report_pin_path` exists beside it.
-    - **reachable** — the newest run for its ``db_seq`` (the one
-      ``resolve_baseline`` would select); a basename in ``reachable`` (the
-      caller's external references, e.g. the baselines of ``measurements/``
-      runs); or the ``compare_to`` baseline of any run this plan keeps. The last
-      is a closure: a working run kept by the window protects its baseline too,
-      so no kept delta report is left pointing at a deleted file.
+    - **reachable** — a basename in ``reachable`` (the caller's external
+      references, e.g. the baselines of ``measurements/`` runs), or the
+      ``compare_to`` baseline of any run this plan keeps. The latter is a
+      closure: a working run kept by the window protects its baseline too, so
+      no kept delta report is left pointing at a deleted file.
     - **working** — everything else. The newest ``keep`` of them survive; the
       rest are swept. Protected runs do not consume a keep slot.
+
+    Being the newest run for a ``db_seq`` protects nothing on its own — the
+    window holds recent DB states, and the module docstring records why.
 
     Refuses (:class:`SweepRefused`) rather than guess when it cannot see every
     reference: a ``*.json`` that does not parse might name a baseline, so its
@@ -519,7 +547,7 @@ def plan_report_sweep(
             "heartbeat is stale."
         )
 
-    files = _report_files(root)
+    files = report_files(root)
     parsed: dict[str, dict] = {}
     unreadable: list[str] = []
     for path in files:
@@ -540,12 +568,6 @@ def plan_report_sweep(
     by_name = {p.name: p for p in files}
     status: dict[str, tuple[str, str]] = {}
 
-    newest_for_seq: dict[int, str] = {}
-    for name in names:  # oldest first, so the last write per seq is the newest
-        seq = _db_seq(parsed[name])
-        if seq is not None:
-            newest_for_seq[seq] = name
-
     for name in names:
         if name in cited:
             promoted = (root.parent / MEASUREMENTS_DIRNAME / name).is_file()
@@ -562,15 +584,9 @@ def plan_report_sweep(
             status[name] = (PINNED, "operator pin")
         elif name in external:
             status[name] = (REACHABLE, external[name])
-    for seq, name in newest_for_seq.items():
-        status.setdefault(
-            name,
-            (REACHABLE, f"newest run for db_seq {seq} (the one compare_to={seq} resolves)"),
-        )
 
-    def close_over_baselines() -> None:
+    def close_over_baselines(frontier: list[str]) -> None:
         # Every kept run's baseline is kept, transitively.
-        frontier = list(status)
         while frontier:
             holder = frontier.pop()
             for ref in baseline_refs_of(parsed[holder]):
@@ -579,18 +595,20 @@ def plan_report_sweep(
                     status[target] = (REACHABLE, f"compare_to baseline of {holder}")
                     frontier.append(target)
 
-    # Protected runs' baselines first, so a reachable run is never mistaken
-    # for a working one and never spends a keep slot.
-    close_over_baselines()
+    # Protected runs' baselines first, then each window run's baselines as the
+    # window admits it. A baseline is older than the run naming it, so walking
+    # newest first marks it reachable before the window reaches it: a reachable
+    # run is never mistaken for a working one and never spends a keep slot.
+    close_over_baselines(list(status))
     budget = keep
     for name in reversed(names):  # newest first
+        if budget == 0:
+            break
         if name in status:
             continue
-        if budget > 0:
-            budget -= 1
-            status[name] = (WORKING, "within the keep window")
-    # Then the window's survivors' baselines.
-    close_over_baselines()
+        budget -= 1
+        status[name] = (WORKING, "within the keep window")
+        close_over_baselines([name])
 
     kept: list[ReportRun] = []
     sweep: list[ReportRun] = []
@@ -602,7 +620,7 @@ def plan_report_sweep(
         run = ReportRun(
             path=path,
             size_bytes=path.stat().st_size,
-            db_seq=_db_seq(parsed[name]),
+            db_seq=report_db_seq(parsed[name]),
             baseline_refs=baseline_refs_of(parsed[name]),
             disposition=disposition,
             reason=reason,
@@ -674,7 +692,7 @@ def measurement_baselines(song_dir: Path | str) -> dict[str, str]:
     """
     out: dict[str, str] = {}
     unreadable: list[str] = []
-    for path in _report_files(Path(song_dir) / MEASUREMENTS_DIRNAME):
+    for path in report_files(Path(song_dir) / MEASUREMENTS_DIRNAME):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -708,7 +726,7 @@ def plan_song_report_sweep(
     """
     song = Path(song_dir)
     analysis = song / ANALYSIS_DIRNAME
-    names = {p.name for p in _report_files(analysis)}
+    names = {p.name for p in report_files(analysis)}
     cited = find_citations(names, citing_files(song, citing_roots), relative_to=song)
     return plan_report_sweep(
         analysis,
@@ -754,8 +772,8 @@ def unaccounted_evidence(
       ``compare_to`` baseline.
 
     The rule is deliberately stricter than the sweep's keep-set: pins and the
-    newest-per-``db_seq`` rule keep a working run on disk, but they do not make
-    it something a published tree should carry. Reads files by path only.
+    keep window keep a working run on disk, but they do not make it something a
+    published tree should carry. Reads files by path only.
     """
     song = Path(song_dir)
     measurements = _evidence_files(song / MEASUREMENTS_DIRNAME)
@@ -833,6 +851,8 @@ __all__ = [
     "plan_sweep",
     "recency_key",
     "ref_basename",
+    "report_db_seq",
+    "report_files",
     "report_pin_path",
     "sweep_enabled",
     "unaccounted_evidence",

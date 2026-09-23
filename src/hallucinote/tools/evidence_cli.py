@@ -8,11 +8,15 @@ dispositions and only ever removes a *working* one:
 
 - **cited** — a ``decisions/*.md`` names the file. Permanent; one still in
   ``analysis/`` belongs in ``measurements/``.
-- **reachable** — another retained run names it as its ``compare_to``
-  baseline, or it is the newest run for its ``db_seq`` (the one
-  ``compare_to=<seq>`` resolves to).
+- **reachable** — another retained run, or a ``measurements/`` run, names it
+  as its ``compare_to`` baseline.
 - **pinned** — the operator marked it (``evidence pin``).
 - **working** — everything else. The newest ``--keep`` survive.
+
+The window is what bounds ``analysis/``: each mix-review run follows a build and
+carries its own ``db_seq``, so being the newest run for a ``db_seq`` protects
+nothing. ``compare_to=<seq>`` keeps resolving for the DB states the window
+holds; pin a run to hold an older one.
 
 The written rule is ``docs/song-authoring-conventions.md`` → *Filesystem layout*.
 
@@ -33,7 +37,6 @@ deleting what it can.
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 from pathlib import Path
 
@@ -52,9 +55,7 @@ from hallucinote.takes import (
     unaccounted_evidence,
 )
 from hallucinote.workspace import (
-    ENV_SONGS_ROOT,
-    LAYOUT_SONG,
-    find_workspace,
+    enumerate_song_slugs,
     resolve_song_dir,
     validate_slug,
 )
@@ -71,31 +72,20 @@ def _song_dir(slug: str) -> Path:
     return resolve_song_dir(slug)
 
 
+def _has_evidence(song: Path) -> bool:
+    return (song / ANALYSIS_DIRNAME).is_dir() or (song / MEASUREMENTS_DIRNAME).is_dir()
+
+
 def discover_song_slugs() -> list[str]:
     """Every song with an ``analysis/`` or ``measurements/`` directory.
 
-    Mirrors ``captures_cli.discover_song_slugs``'s root precedence —
-    ``$HALLUCINOTE_SONGS_ROOT``, then a ``hallucinote.toml`` marker found above
-    or (unambiguously) below, then the legacy ``songs/`` — so that ``--all``
-    enumerates the root the per-slug resolver writes to. A sibling songs repo is
-    out of an enumeration's reach for the reason that function records; naming
-    the song with ``--song`` reaches it.
+    The songs root is ``workspace.enumerate_song_slugs``'s, the same one
+    ``hallucinote captures`` enumerates and the per-slug resolver writes to, so
+    ``--all`` cannot sweep a different tree from the one ``--song`` names. A
+    sibling songs repo is out of an enumeration's reach for the reason that
+    function records; naming the song with ``--song`` reaches it.
     """
-    env = os.environ.get(ENV_SONGS_ROOT)
-    if env:
-        root = Path(env)
-    else:
-        ws = find_workspace(descend=True)
-        if ws is not None and ws.layout == LAYOUT_SONG:
-            return [ws.slug] if ws.slug else []
-        root = (ws.root / ws.songs_root) if ws is not None else Path("songs")
-    if not root.is_dir():
-        return []
-    return sorted(
-        p.name for p in root.iterdir()
-        if p.is_dir()
-        and ((p / ANALYSIS_DIRNAME).is_dir() or (p / MEASUREMENTS_DIRNAME).is_dir())
-    )
+    return enumerate_song_slugs(_has_evidence)
 
 
 def _describe(run: ReportRun) -> str:
@@ -264,7 +254,9 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument(
             "--keep", type=int, default=DEFAULT_REPORT_KEEP,
             help="how many working runs to keep, newest first "
-                 f"(default {DEFAULT_REPORT_KEEP}); protected runs never count",
+                 f"(default {DEFAULT_REPORT_KEEP}); protected runs never count. "
+                 "This window, not db_seq, is what keeps compare_to=<seq> "
+                 "resolvable",
         )
 
     p_list = sub.add_parser("list", help="show each run with its disposition")

@@ -75,14 +75,27 @@ swept.** `analysis/` grows every session, so it has a lifecycle:
 | Disposition | What makes a run this | Fate |
 |---|---|---|
 | **cited** | a `decisions/NN-*.md` names its file | lives in `measurements/`, permanently |
-| **reachable** | a retained run names it as its `compare_to` baseline, or it is the newest run for its `db_seq` (the one `compare_to=<seq>` resolves to) | kept in `analysis/` |
+| **reachable** | a retained run, or a `measurements/` run, names it as its `compare_to` baseline | kept in `analysis/` |
 | **pinned** | the operator marked it (`hallucinote evidence pin`) | kept in `analysis/` |
 | **working** | none of the above | the newest `--keep` are kept; the rest are swept |
 
-Recency does not decide what survives, because reports are cross-referenced:
-deleting a run that a later delta report names as its baseline leaves that
-report's provenance pointing at nothing. Reachability decides, and it is
-transitive: a kept run keeps its baseline.
+Recency alone does not decide what survives, because reports are
+cross-referenced: deleting a run that a later delta report names as its
+baseline leaves that report's provenance pointing at nothing. Reachability
+protects, and it is transitive: a kept run keeps its baseline, and a protected
+run never spends a `--keep` slot.
+
+**The window, not `db_seq`, holds a DB state.** In the mix-review loop every
+run follows a build, so every run carries its own `db_seq` and is the newest
+run for it. Protecting "the newest run per `db_seq`" would therefore protect
+every run: `analysis/` would grow by a run a session while `prune` reported
+nothing to remove. So that is not a protection. `compare_to=<seq>` keeps
+resolving to the same file for every DB state with a run inside the keep
+window. An older state falls to the window. Once its runs are swept,
+`compare_to=<seq>` refuses and lists the seqs that remain; if an older run of
+that state survives for another reason (cited, pinned, a kept run's baseline),
+it resolves to that run. To hold a state past the window, pin one of its runs
+or compare against an explicit path.
 
 A sweep that cannot prove a run is *working* refuses and names the run. The
 causes are an unreadable report, whose baselines it cannot see, and an analysis

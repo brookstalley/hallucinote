@@ -2103,3 +2103,118 @@ def test_a_healthy_reconciliation_produces_no_such_finding():
         sum_reconciliation=_reconciliation(),
     )
     assert not [f for f in findings if f.kind == "master_not_stem_sum"]
+
+
+# ---------------------------------------------------------------------------
+# Tonal-balance reference curve (#261). The curve directory is a fixture built
+# from a pink-noise LTAS: no shipped curve and no corpus are needed.
+# ---------------------------------------------------------------------------
+
+
+def _pink_reference_dir(tmp_path: Path, genre: str = "pink-rock") -> Path:
+    from hallucinote.audio.bark import BARK_EDGES_HZ
+    from hallucinote.audio.onsets import to_mono
+    from hallucinote.audio.reference import long_term_average_spectrum, to_band_db
+
+    ltas = long_term_average_spectrum(
+        to_mono(pink_noise(8.0, rng=np.random.default_rng(7))).astype(np.float64),
+        SAMPLE_RATE,
+    )
+    db = [float(v) for v in to_band_db(ltas)]
+    curves = tmp_path / "curves"
+    curves.mkdir()
+    (curves / f"{genre}.json").write_text(json.dumps({
+        "format_version": "1", "genre": genre, "label": "Pink Rock",
+        "n_tracks": 30, "ceiling_hz": 15500.0,
+        "band_edges_hz": list(BARK_EDGES_HZ),
+        "median_db": db, "p25_db": [v - 1 for v in db], "p75_db": [v + 1 for v in db],
+        "code_version": "fixture",
+    }), encoding="utf-8")
+    (curves / "manifest.json").write_text(json.dumps({
+        "curves": {genre: {"file": f"{genre}.json", "label": "Pink Rock", "n_tracks": 30}},
+    }), encoding="utf-8")
+    return curves
+
+
+def _pink_capture(tmp_path: Path) -> Path:
+    master = pink_noise(8.0, rng=np.random.default_rng(8))
+    return _write_synthetic_capture(
+        tmp_path, stems=[("track:1", "01 Pad", master)], master_audio=master,
+    )
+
+
+def _reference_skips(report) -> list[dict]:
+    return [s for s in report.skipped_analyses if s["kind"] == "reference_curve"]
+
+
+def test_no_declared_genre_yields_no_delta_and_one_skip(tmp_path: Path):
+    """R6: absent genre → no delta, never a zero-filled one, and exactly one
+    skip naming the declared genre (none) and the curves that exist."""
+    curves = _pink_reference_dir(tmp_path)
+    report = analyze_mix(_pink_capture(tmp_path), reference_curves_dir=curves)
+
+    assert report.reference_curve_delta is None
+    skips = _reference_skips(report)
+    assert len(skips) == 1
+    assert skips[0]["declared_genre"] is None
+    assert skips[0]["available_genres"] == ["pink-rock"]
+    assert "declares no genre" in skips[0]["reason"]
+    # The key is present and null on the wire — the report's convention for a
+    # lens that declined, as distinct from a report written before it existed.
+    as_json = json.loads(json.dumps(report.to_json_dict(), allow_nan=False))
+    assert as_json["reference_curve_delta"] is None
+
+
+def test_a_declared_genre_with_a_curve_populates_the_delta(tmp_path: Path):
+    curves = _pink_reference_dir(tmp_path)
+    report = analyze_mix(
+        _pink_capture(tmp_path), genre="Pink Rock", reference_curves_dir=curves,
+    )
+
+    delta = report.reference_curve_delta
+    assert delta is not None
+    assert _reference_skips(report) == []
+    assert delta.genre == "pink-rock"
+    assert delta.ceiling_hz == bark_ceiling_hz(SAMPLE_RATE)
+    assert len(delta.bands) == 24
+    # Pink master against a pink curve: flat, band for band.
+    assert max(abs(b.delta_db) for b in delta.bands) < 1.0
+    # R8: neutral evidence — nothing derived from it.
+    assert not [f for f in report.findings if "reference" in f.kind]
+    wire = json.loads(json.dumps(report.to_json_dict(), allow_nan=False))
+    assert wire["reference_curve_delta"]["ceiling_hz"] == 15500.0
+    assert len(wire["reference_curve_delta"]["bands"]) == 24
+
+
+def test_a_declared_genre_without_a_curve_names_it_and_guesses_nothing(tmp_path: Path):
+    curves = _pink_reference_dir(tmp_path)
+    report = analyze_mix(
+        _pink_capture(tmp_path), genre="Rock", reference_curves_dir=curves,
+    )
+    assert report.reference_curve_delta is None
+    [skip] = _reference_skips(report)
+    assert skip["declared_genre"] == "Rock"
+    assert skip["available_genres"] == ["pink-rock"]
+    assert "'Rock'" in skip["reason"]
+
+
+def test_with_no_curves_generated_the_skip_says_so(tmp_path: Path):
+    empty = tmp_path / "no-curves"
+    empty.mkdir()
+    report = analyze_mix(_pink_capture(tmp_path), genre="Rock", reference_curves_dir=empty)
+    assert report.reference_curve_delta is None
+    [skip] = _reference_skips(report)
+    assert skip["available_genres"] == []
+    assert "no reference curves have been generated" in skip["reason"]
+
+
+def test_a_silent_master_is_skipped_not_compared(tmp_path: Path):
+    curves = _pink_reference_dir(tmp_path)
+    quiet = silence(4.0)
+    captures = _write_synthetic_capture(
+        tmp_path, stems=[("track:1", "01 Pad", quiet)], master_audio=quiet,
+    )
+    report = analyze_mix(captures, genre="pink-rock", reference_curves_dir=curves)
+    assert report.reference_curve_delta is None
+    [skip] = _reference_skips(report)
+    assert "could not be compared" in skip["reason"]

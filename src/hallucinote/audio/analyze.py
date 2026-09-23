@@ -70,6 +70,13 @@ from .reconcile import (
     master_is_not_stem_sum,
     reconcile_stem_sum,
 )
+from .reference import (
+    available_genres,
+    compare_to_reference,
+    genre_slug,
+    load_reference_curve,
+    long_term_average_spectrum,
+)
 from .report import (
     _MEASUREMENT_BASIS,
     IMAGE_AXES,
@@ -85,6 +92,7 @@ from .report import (
     PartTiming,
     Phasing,
     Polymeter,
+    ReferenceCurveDelta,
     ReverbVerification,
     SectionEnergy,
     SectionMetrics,
@@ -275,6 +283,8 @@ def analyze_mix(
     master_fader_verified: bool = False,
     compare_to: int | Path | str | None = None,
     analysis_dir: Path | str | None = None,
+    genre: str | None = None,
+    reference_curves_dir: Path | str | None = None,
 ) -> MixReport:
     """Run the audio-analysis MVP pipeline against a captures directory.
 
@@ -324,6 +334,14 @@ def analyze_mix(
     significance flags, see ``compare.diff_reports``) and the result lands
     in ``MixReport.compare_to``. Deltas are neutral evidence graded against
     intent by the consumer — no findings are derived from them.
+
+    ``genre`` is the song's DECLARED genre (``songs.genre``). When a reference
+    curve ships for it, the master's long-term Bark spectrum is compared to that
+    curve and ``MixReport.reference_curve_delta`` carries the per-band delta;
+    otherwise the field is ``None`` and a ``reference_curve`` skip entry names
+    the declared genre and the genres that do have curves. The genre is never
+    inferred from the audio. ``reference_curves_dir`` overrides where curves are
+    read from (the shipped ``reference_curves/`` when ``None``).
     """
     captures_dir = Path(captures_dir)
     manifest_path = captures_dir / "manifest.json"
@@ -575,6 +593,12 @@ def analyze_mix(
     )
     skipped.extend(image_skips)
 
+    reference_curve_delta, reference_skip = _compare_master_to_reference(
+        capture.master, genre, reference_curves_dir
+    )
+    if reference_skip is not None:
+        skipped.append(reference_skip)
+
     if capture_span_skip is not None:
         # An empty list IS silently absent unless something names it — this
         # module's convention, and exactly the silence #491 was: the capture was
@@ -613,6 +637,7 @@ def analyze_mix(
         findings=findings,
         skipped_analyses=skipped,
         energy_realization=energy_realization,
+        reference_curve_delta=reference_curve_delta,
         alignment=alignment_report.to_json_dict(),
         integrity=integrity_rows,
         phase_relations=phase_relations,
@@ -633,6 +658,63 @@ def analyze_mix(
         )
 
     return report
+
+
+def _compare_master_to_reference(
+    master: Surface,
+    genre: str | None,
+    curves_dir: Path | str | None,
+) -> tuple[ReferenceCurveDelta | None, dict | None]:
+    """The master's tonal balance against the declared genre's curve, or the
+    skip entry saying why there is none.
+
+    Every decline names the declared genre and the genres that have curves, so
+    a reader can tell "declare one" from "none ships for yours" from "no curves
+    have been generated at all" without a second lookup.
+    """
+    available = available_genres(curves_dir)
+
+    def _skip(reason: str) -> tuple[None, dict]:
+        return None, {
+            "kind": "reference_curve",
+            "reason": reason,
+            "declared_genre": genre,
+            "available_genres": available,
+        }
+
+    if not available:
+        having = (
+            "no reference curves have been generated yet — "
+            "tools/build_reference_curves.py builds them from a licensed local "
+            "corpus"
+        )
+    else:
+        having = f"curves ship for: {', '.join(available)}"
+    if genre is None or not genre.strip():
+        return _skip(
+            "the song declares no genre, so there is nothing to compare the "
+            f"master's tonal balance against ({having}); declare one with "
+            "set_song_genre"
+        )
+    curve = load_reference_curve(genre, curves_dir)
+    if curve is None:
+        return _skip(
+            f"no reference curve ships for the declared genre {genre!r} "
+            f"(looked up as {genre_slug(genre)!r}; {having}) — a nearer genre "
+            "is never substituted"
+        )
+    try:
+        measured = long_term_average_spectrum(
+            to_mono(master.audio), master.sample_rate
+        )
+        return (
+            compare_to_reference(measured, curve, sample_rate=master.sample_rate),
+            None,
+        )
+    except ValueError as exc:
+        return _skip(
+            f"the master could not be compared to the {curve.genre!r} curve: {exc}"
+        )
 
 
 def _measure_surface(surface, *, imaging: bool = False) -> StemMetrics:

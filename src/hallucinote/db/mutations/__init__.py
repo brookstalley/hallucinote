@@ -152,6 +152,7 @@ from .score import (
 from .songs import (
     TIMING_MODES,
     create_song,
+    set_song_genre,
     set_song_timing_mode,
     set_song_tuning,
 )
@@ -180,6 +181,7 @@ __all__ = [
     # songs
     "TIMING_MODES",
     "create_song",
+    "set_song_genre",
     "set_song_timing_mode",
     "set_song_tuning",
     # tracks

@@ -14,8 +14,8 @@ Declared intent arrives as ARGUMENTS, never by reaching into the DB —
 this module is DB-agnostic and does the work on the lists it is given.
 The MCP handler resolves each from the song DB and passes it in:
 ``declared_reverb_sends`` (``sends.intended_rt60_s``),
-``declared_envelopes`` (automation to verify), ``declared_width_controls``
-(dialled stereo-width params), ``sections``, ``declared_energy`` and
+``declared_envelopes`` (automation to verify), ``declared_image_controls``
+(dialled stereo width and pan params), ``sections``, ``declared_energy`` and
 ``declared_speech`` (the dialogue track and its turns). The join is always
 on capture ``surface_id``, which is why no DB import belongs here.
 
@@ -31,6 +31,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -71,10 +72,13 @@ from .reconcile import (
 )
 from .report import (
     _MEASUREMENT_BASIS,
+    IMAGE_AXES,
     SCHEMA_VERSION,
     EnergyRealization,
     EnvelopeVerification,
     Finding,
+    ImageAxis,
+    ImageControlRealization,
     MasterOvershoot,
     MixReport,
     PartCrossRhythm,
@@ -86,7 +90,6 @@ from .report import (
     SectionMetrics,
     StemMetrics,
     TurnIntelligibility,
-    WidthRealization,
 )
 from .reverb import find_decay_onset, measure_return_rt60
 from .section import (
@@ -170,20 +173,60 @@ class DeclaredReverbSend:
     declared_rt60_s: float
 
 
+# Device parameters recognised as stereo-image controls, by exact name, and the
+# image axis each one sets. The single home for recognition: the MCP handler
+# collects by it and the report's scope note quotes it, so the two cannot
+# disagree about what "recognised" means.
+#
+# A closed set of exact names, never a substring match: "Spread" on a
+# Phaser-Flanger spreads notch frequencies WITHIN a channel and is no image
+# control at all — mistaking it for one is the confusion that made a wet flanger
+# read as stereo when the stem was bit-exact mono. Add a name only after
+# confirming the parameter moves the L/R image.
+#
+# The position names are read off the parameter banks Live 12.4.5 itself ships
+# for Push 2 (`MIDI Remote Scripts/Push2/custom_bank_definitions`), not off a
+# probe of a running set:
+#   ``Balance``   Utility's pan. The same bank's "Mid/Side Balance" is NOT
+#                 recognised: it trades mid against side, which is neither a
+#                 pan nor a width on the percentage scale the report quotes.
+#   ``Pan``       Simpler's and Sampler's output pan.
+#   ``Panorama``  Operator's output pan.
+# Per-oscillator and per-engine pans ("Osc 1 Pan", "AMP1 Pan", Meld's engine
+# pans) are deliberately absent: each places one voice inside the instrument,
+# not the instrument in the field.
+IMAGE_CONTROL_PARAMETERS: Mapping[str, ImageAxis] = MappingProxyType({
+    "Stereo Width": "width",
+    "Balance": "position",
+    "Pan": "position",
+    "Panorama": "position",
+})
+
+
 @dataclass(frozen=True)
-class DeclaredWidthControl:
-    """One authored width control, to be read beside what the audio did.
+class DeclaredImageControl:
+    """One authored stereo-image control, to be read beside what the audio did.
 
     The MCP handler builds these from the song's dialled device parameters; this
     module stays DB-agnostic and joins on ``surface_id`` alone. ``declared_display``
     is carried verbatim rather than parsed to a number on purpose — the report
-    quotes what the author wrote ("165 %"), and the *measurement* beside it is
-    what carries the argument, so nothing depends on parsing a unit string.
+    quotes what the author wrote ("165 %", "50L"), and the *measurement* beside it
+    is what carries the argument, so nothing depends on parsing a unit string.
+    ``axis`` says which measurement that is: ``width`` for a width control,
+    ``position`` for a pan.
     """
     surface_id: str
     device_name: str
     parameter_name: str
     declared_display: str
+    axis: ImageAxis
+
+    def __post_init__(self) -> None:
+        if self.axis not in IMAGE_AXES:
+            raise ValueError(
+                f"DeclaredImageControl.axis={self.axis!r} must be one of "
+                f"{IMAGE_AXES}"
+            )
 
 
 @dataclass(frozen=True)
@@ -215,7 +258,7 @@ def analyze_mix(
     *,
     declared_reverb_sends: Sequence[DeclaredReverbSend] = (),
     declared_envelopes: Sequence[DeclaredEnvelope] = (),
-    declared_width_controls: Sequence[DeclaredWidthControl] = (),
+    declared_image_controls: Sequence[DeclaredImageControl] = (),
     sections: Sequence[SectionWindow] = (),
     declared_energy: Sequence[SectionEnergy] = (),
     declared_speech: DeclaredSpeech | None = None,
@@ -527,10 +570,10 @@ def analyze_mix(
     energy_realization, energy_skips = _realize_energy(declared_energy, per_section)
     skipped.extend(energy_skips)
 
-    width_realizations, width_skips = _realize_widths(
-        declared_width_controls, [*stem_metrics, *return_metrics]
+    image_realizations, image_skips = _realize_image_controls(
+        declared_image_controls, [*stem_metrics, *return_metrics]
     )
-    skipped.extend(width_skips)
+    skipped.extend(image_skips)
 
     if capture_span_skip is not None:
         # An empty list IS silently absent unless something names it — this
@@ -565,7 +608,7 @@ def analyze_mix(
         overshoots=overshoots,
         reverb_verifications=reverb_verifications,
         automation_verifications=automation_verifications,
-        width_realizations=width_realizations,
+        image_realizations=image_realizations,
         per_section=per_section,
         findings=findings,
         skipped_analyses=skipped,
@@ -609,11 +652,17 @@ def _measure_surface(surface, *, imaging: bool = False) -> StemMetrics:
     )
 
 
-def _realize_widths(
-    declared: Sequence[DeclaredWidthControl],
+def _recognised_names(axis: ImageAxis) -> str:
+    return ", ".join(
+        name for name, a in IMAGE_CONTROL_PARAMETERS.items() if a == axis
+    )
+
+
+def _realize_image_controls(
+    declared: Sequence[DeclaredImageControl],
     surfaces: Sequence[StemMetrics],
-) -> tuple[list[WidthRealization], list[dict]]:
-    """Pair each declared width control with the measured image on its surface.
+) -> tuple[list[ImageControlRealization], list[dict]]:
+    """Pair each declared image control with the measured image on its surface.
 
     ``surfaces`` is tracks AND returns — a width control on a reverb bus is an
     ordinary move, and a join that saw only tracks would report such a control as
@@ -621,8 +670,15 @@ def _realize_widths(
 
     Neutral evidence only: the declared value beside what the audio did. No
     threshold, no severity, no verdict — a control doing nothing may be an
-    oversight or may be a part with no side content to widen, and only the
-    reader knows which. ``/mix-review`` grades it against declared intent.
+    oversight or may be a part with no side content to widen, and a surface
+    sitting off-centre may be a bug or the point. Only the reader knows which.
+    ``/mix-review`` grades it against declared intent.
+
+    Each axis needs its own reading to be checked at all: a width control needs
+    the surface's ``stereo`` (the mono-sum loss is its evidence), a position
+    control needs its ``imaging`` (``position`` is its evidence). Without that
+    reading the control is skipped with a reason; the other axis's reading rides
+    along when it exists and is ``None`` when it does not.
 
     Catching this needs BOTH halves — the declaration and the rendered audio —
     which is why no DAW reports it and why the join lives here.
@@ -630,49 +686,80 @@ def _realize_widths(
     # The recognition scope is disclosed on EVERY analysis, not only when nothing
     # was recognised. The partial case is the dangerous one and the common one:
     # one control recognised and three missed produces a non-empty list that a
-    # reader takes for the complete set of declared width controls, and concludes
+    # reader takes for the complete set of declared image controls, and concludes
     # an unlisted one is absent or fine — which is the "declared but silently
     # doing nothing" failure this lens exists to end, one layer up.
     scope_note = {
-        "kind": "width_realization_scope",
+        "kind": "image_realization_scope",
         "reason": (
-            f"`width_realizations` lists the {len(declared)} width control(s) "
+            f"`image_realizations` lists the {len(declared)} image control(s) "
             "RECOGNISED, which is not necessarily every one AUTHORED. Recognition "
-            "is a closed set of exact parameter names (currently: Stereo Width) at "
-            "a non-default value, on top-level track and return devices; a width "
-            "control under another name, inside a rack's nested chain, or left at "
-            "unity is not listed. Read an absence as 'not recognised', never as "
-            "'not authored'"
+            "is a closed set of exact parameter names per axis — width: "
+            f"{_recognised_names('width')}; position: "
+            f"{_recognised_names('position')} — each set away from its identity "
+            "value (unity width, centre pan), on top-level track and return "
+            "devices. A "
+            "control under another name, inside a rack's nested chain, or left "
+            "at unity width or centre pan is not listed, and neither is a track's "
+            "MIXER pan, which is post-fader and so absent from the pre-fader stem "
+            "(its moves are verified on the master as `mixer_pan` automation). "
+            "Read an absence as 'not recognised', never as 'not authored'"
         ),
     }
     if not declared:
         return [], [scope_note]
 
     by_surface = {s.track_id: s for s in surfaces}
-    realizations: list[WidthRealization] = []
+    realizations: list[ImageControlRealization] = []
     skipped: list[dict] = [scope_note]
     for control in declared:
         stem = by_surface.get(control.surface_id)
-        if stem is None or stem.stereo is None:
+        subject = (
+            f"declared {control.axis} control {control.parameter_name!r} on "
+            f"{control.device_name!r} targets surface {control.surface_id!r}"
+        )
+        if stem is None:
             skipped.append({
-                "kind": "width_realization",
+                "kind": "image_realization",
                 "reason": (
-                    f"declared width control {control.parameter_name!r} on "
-                    f"{control.device_name!r} targets surface "
-                    f"{control.surface_id!r}, which this capture has no measured "
-                    f"stereo for — the control cannot be checked against audio "
-                    f"that wasn't captured"
+                    f"{subject}, which this capture has no measurement for — the "
+                    f"control cannot be checked against audio that wasn't "
+                    f"captured"
                 ),
             })
             continue
-        realizations.append(WidthRealization(
+        # The reading this axis is checked against. Missing it is a skip, never
+        # a row with a null where the evidence should be.
+        needed, reading = (
+            ("stereo", stem.stereo) if control.axis == "width"
+            else ("imaging", stem.imaging)
+        )
+        if reading is None:
+            skipped.append({
+                "kind": "image_realization",
+                "reason": (
+                    f"{subject}, whose `{needed}` reading was not measured "
+                    f"(for `imaging`, the analysis ran with analyze_imaging "
+                    f"off) — a {control.axis} control cannot be checked "
+                    f"without it"
+                ),
+            })
+            continue
+        realizations.append(ImageControlRealization(
             surface_id=control.surface_id,
             surface_name=stem.surface_name,
             device_name=control.device_name,
             parameter_name=control.parameter_name,
+            axis=control.axis,
             declared_display=control.declared_display,
-            correlation=stem.stereo.correlation,
-            mono_sum_loss_db=stem.stereo.mono_sum_loss_db,
+            correlation=(
+                stem.stereo.correlation if stem.stereo is not None else None
+            ),
+            mono_sum_loss_db=(
+                stem.stereo.mono_sum_loss_db if stem.stereo is not None else None
+            ),
+            position=stem.imaging.position if stem.imaging is not None else None,
+            width=stem.imaging.width if stem.imaging is not None else None,
         ))
     return realizations, skipped
 

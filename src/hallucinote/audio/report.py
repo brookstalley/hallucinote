@@ -43,7 +43,14 @@ if TYPE_CHECKING:  # the lens modules import stereo.py, which imports this
     from .phase import PhaseRelation
     from .reconcile import SumReconciliation
 
-SCHEMA_VERSION = "1"
+# A bump makes every earlier report un-diffable: `compare.ensure_comparable`
+# refuses a baseline whose version differs. What each version adds over the
+# last, so a reader holding an old report knows what it cannot contain:
+#   "2"  `width_realizations` became `image_realizations`, one row per declared
+#        image control on either axis (width or position), carrying the
+#        measured `position` and `width` beside `correlation` and
+#        `mono_sum_loss_db`; and each section gained `masking_ceiling_hz`.
+SCHEMA_VERSION = "2"
 
 
 def _finite_or_none(x: float | None) -> float | None:
@@ -64,9 +71,13 @@ def _finite_or_none(x: float | None) -> float | None:
 
 SurfaceKind = Literal["track", "return", "master"]
 Severity = Literal["info", "warning", "blocking"]
+# The two axes of a stereo image a device control can set: how wide the surface
+# is, and where across the field it sits.
+ImageAxis = Literal["width", "position"]
 
 _VALID_SURFACE_KINDS = ("track", "return", "master")
 _VALID_SEVERITIES = ("info", "warning", "blocking")
+IMAGE_AXES: tuple[ImageAxis, ...] = ("width", "position")
 
 
 @dataclass(frozen=True)
@@ -145,32 +156,61 @@ class StereoMetrics:
 
 
 @dataclass(frozen=True)
-class WidthRealization:
-    """A declared width control beside what the audio actually did (STR-4C8N).
+class ImageControlRealization:
+    """A declared stereo-image control beside what the audio actually did.
+
+    One row per recognised control on either image axis — ``width`` (a Utility's
+    ``Stereo Width``) or ``position`` (a Utility's ``Balance``, an instrument's
+    ``Pan``). One structure rather than one per axis, because both axes describe
+    the same image of the same surface and a second structure would have to
+    agree with the first about it.
 
     Neutral evidence, deliberately with NO severity and NO verdict — the same
     stance as ``masking``. A width control doing nothing may be an oversight or
-    may be a part that simply has no side content to widen; a large mono loss may
-    be exactly the image the composer wanted. Only the reader knows, so
+    may be a part with no side content to widen; a surface sitting off-centre
+    may be a pan bug or the image the composer wanted. Only the reader knows, so
     ``/mix-review`` grades this against declared intent and this row does not.
+    Adding a threshold or a severity here would turn a measurement into a taste
+    judgement, which is the half of this lens that waits on declared intent.
 
     The pairing is the point: a declared value with no measured effect is the
     silent failure nothing else in the toolchain can see, because catching it
     needs BOTH the declaration and the rendered audio.
 
-      ``declared_display``    the control's value as authored ("165 %").
+      ``axis``                which half of the image the control sets.
+      ``declared_display``    the control's value as authored ("165 %", "50L").
+      ``position``            where the surface measured, ``-1`` hard left ..
+                              ``+1`` hard right. The reading to set beside a
+                              declared pan.
+      ``width``               ``0`` mono .. ``1`` decorrelated.
       ``mono_sum_loss_db``    what the surface loses summed to mono. Near ``0``
                               against an above-unity declared width is the
                               no-op signature.
       ``correlation``         the L/R correlation behind that loss.
+
+    The four measured fields are ``None`` when the lens that produces them did
+    not run on this surface: ``position`` and ``width`` come from ``imaging``,
+    the other two from ``stereo``. A row is only emitted when the reading its
+    own axis needs was measured — a position control without ``imaging`` is
+    skipped with a reason instead — so a ``None`` here is always the OTHER
+    axis's reading.
     """
     surface_id: str
     surface_name: str
     device_name: str
     parameter_name: str
+    axis: ImageAxis
     declared_display: str
-    correlation: float
-    mono_sum_loss_db: float
+    correlation: float | None
+    mono_sum_loss_db: float | None
+    position: float | None
+    width: float | None
+
+    def __post_init__(self) -> None:
+        if self.axis not in IMAGE_AXES:
+            raise ValueError(
+                f"axis={self.axis!r} must be one of {IMAGE_AXES}"
+            )
 
 
 @dataclass(frozen=True)
@@ -889,10 +929,11 @@ EVIDENCE_ONLY_BLOCKS: dict[str, str] = {
         "per-return measurements; the judgements drawn from them belong to the "
         "reverb and phase lenses, which do gate and take these as input"
     ),
-    "width_realizations": (
-        "an INTENT lens — it ranks declared stereo width against the rendered "
-        "width, which is an aesthetic judgement; its own recognition limits "
-        "ride in skipped_analyses so an absence is never read as a verdict"
+    "image_realizations": (
+        "an INTENT lens — it sets each declared width or pan control beside "
+        "the rendered image, and whether that image is right is an aesthetic "
+        "judgement; its own recognition limits ride in skipped_analyses so an "
+        "absence is never read as a verdict"
     ),
     "energy_realization": (
         "an INTENT lens — declared per-section intensity ranked against "
@@ -982,10 +1023,10 @@ class MixReport:
     overshoots: list[MasterOvershoot] = field(default_factory=list)
     reverb_verifications: list[ReverbVerification] = field(default_factory=list)
     automation_verifications: list[EnvelopeVerification] = field(default_factory=list)
-    # Declared width controls beside their measured effect (STR-4C8N). Empty
-    # with a skipped_analyses entry when the song declares none — never
+    # Declared image controls (width and position) beside their measured effect.
+    # Empty with a skipped_analyses entry when none is recognised — never
     # silently absent.
-    width_realizations: list[WidthRealization] = field(default_factory=list)
+    image_realizations: list[ImageControlRealization] = field(default_factory=list)
     per_section: list[SectionMetrics] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
     skipped_analyses: list[dict[str, Any]] = field(default_factory=list)
@@ -1118,17 +1159,20 @@ class MixReport:
             "automation_verifications": [
                 _envelope_to_dict(e) for e in self.automation_verifications
             ],
-            "width_realizations": [
+            "image_realizations": [
                 {
                     "surface_id": w.surface_id,
                     "surface_name": w.surface_name,
                     "device_name": w.device_name,
                     "parameter_name": w.parameter_name,
+                    "axis": w.axis,
                     "declared_display": w.declared_display,
+                    "position": _finite_or_none(w.position),
+                    "width": _finite_or_none(w.width),
                     "correlation": _finite_or_none(w.correlation),
                     "mono_sum_loss_db": _finite_or_none(w.mono_sum_loss_db),
                 }
-                for w in self.width_realizations
+                for w in self.image_realizations
             ],
             "per_section": [
                 _section_to_dict(s, surface_names) for s in self.per_section

@@ -25,7 +25,8 @@ Module layout:
                      and the whole-window centroid the verifier reads.
   ``density``      — per-section note/onset density.
   ``stereo``       — per-surface L/R correlation + mono-sum loss (the image
-                     lens); ``analyze`` joins it to declared width controls.
+                     lens); ``analyze`` joins it, with ``imaging``, to
+                     declared width and pan controls.
   ``energy``       — declared-vs-measured section energy arc.
   ``automation``   — realized-vs-declared verdicts for authored envelopes.
   ``compare``      — A/B diff of two reports (loudness + timbre + stereo).
@@ -39,9 +40,10 @@ inside ``src/hallucinote/``" — audio is a sibling of ``db``, ``sync``,
 from __future__ import annotations
 
 from .analyze import (
+    IMAGE_CONTROL_PARAMETERS,
+    DeclaredImageControl,
     DeclaredReverbSend,
     DeclaredSpeech,
-    DeclaredWidthControl,
     analyze_mix,
 )
 from .automation import DeclaredEnvelope
@@ -53,6 +55,7 @@ from .report import (
     EnergyRealization,
     EnvelopeVerification,
     Finding,
+    ImageControlRealization,
     LoudnessMetrics,
     MasterOvershoot,
     MixReport,
@@ -62,21 +65,22 @@ from .report import (
     StemMetrics,
     StereoMetrics,
     TimbreMetrics,
-    WidthRealization,
 )
 from .section import SectionWindow, TempoSegment
 
 __all__ = [
     "BandContribution",
     "DeclaredEnvelope",
+    "DeclaredImageControl",
     "DeclaredReverbSend",
     "DeclaredSpeech",
-    "DeclaredWidthControl",
     "disk_signature",
     "EnergyInversion",
     "EnergyRealization",
     "EnvelopeVerification",
     "Finding",
+    "IMAGE_CONTROL_PARAMETERS",
+    "ImageControlRealization",
     "is_stale",
     "loaded_signature",
     "LoudnessMetrics",
@@ -91,6 +95,5 @@ __all__ = [
     "StereoMetrics",
     "TempoSegment",
     "TimbreMetrics",
-    "WidthRealization",
     "analyze_mix",
 ]

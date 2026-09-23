@@ -58,7 +58,10 @@ def test_schema_version_is_pinned():
         stems=[_make_stem()],
         master=_make_stem(track_id="master"),
     )
-    assert report.schema_version == "1"
+    # "2": `width_realizations` became the two-axis `image_realizations`, and
+    # each section gained `masking_ceiling_hz`. A bump refuses every earlier
+    # report as a compare_to baseline, so it is pinned rather than inferred.
+    assert report.schema_version == "2"
 
 
 def test_to_json_dict_round_trips_through_json():
@@ -122,7 +125,7 @@ def test_to_json_dict_round_trips_through_json():
     serialized = json.dumps(as_dict)
     deserialized = json.loads(serialized)
 
-    assert deserialized["schema_version"] == "1"
+    assert deserialized["schema_version"] == "2"
     assert deserialized["song_slug"] == "reggae-metal"
     assert len(deserialized["stems"]) == 2
     assert deserialized["overshoots"][0]["attribution"][0] == ["track:1", 0.41]

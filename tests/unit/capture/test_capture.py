@@ -5,8 +5,10 @@ import json
 
 import pytest
 
+from hallucinote import kit_library as KL
 from hallucinote.capture import (
     SNAPSHOT_SCHEMA_VERSION,
+    assemble_snapshot_via_probes,
     capture_plan,
     compile_snapshot,
     inject_browser_paths,
@@ -15,7 +17,8 @@ from hallucinote.capture import (
     replay_capture,
     snapshot_needs_migration,
 )
-from hallucinote.db import events as E, init_db, queries as Q
+from hallucinote.db import events as E, init_db, mutations as M, queries as Q
+from hallucinote.kits import load_kit
 from hallucinote.return_naming import strip_return_slot_prefix
 
 # Several fixtures in this module deliberately use Live's `<letter>-` prefixed
@@ -1902,3 +1905,153 @@ def test_replay_does_not_warn_on_clean_stamped_snapshot(conn, recwarn):
         (1, "Operator"), (2, "EQ Eight"),
     ]
 
+
+
+# ---------- kit library: capture records every captured Drum Rack ----------
+
+KIT_QUERY = {"root": "drums", "pattern": "Kit-Core 909"}
+
+
+def _kit_probe(pads, *, name="Kit-Core 909"):
+    """Fake Live: one track holding one Drum Rack whose pad_info is `pads`."""
+    def probe(tool, action, **params):
+        if (tool, action) == ("ableton_session", "info"):
+            return {"tempo": 120.0,
+                    "signature": {"numerator": 4, "denominator": 4},
+                    "master": {"volume": 0.85, "panning": 0.0},
+                    "track_count": 1, "return_count": 0}
+        if (tool, action) == ("ableton_return", "list"):
+            return {"returns": []}
+        if (tool, action) == ("ableton_track", "info"):
+            return {"track_index": params["track_index"], "name": "Drums",
+                    "kind": "midi", "volume": 0.7, "panning": 0.0}
+        if (tool, action) == ("ableton_track", "get_sends"):
+            return {"sends": []}
+        if (tool, action) == ("ableton_device", "list"):
+            if params.get("master"):
+                return {"devices": []}
+            return {"devices": [{
+                "device_index": 1, "name": name, "class_name": "DrumGroupDevice",
+                "class_display_name": "Drum Rack",
+            }]}
+        if (tool, action) == ("ableton_device", "get_device_chains"):
+            return {"chains": []}
+        if (tool, action) == ("ableton_device", "pad_info"):
+            return {"pads": [{"note": n, "chain_name": c} for c, n in pads]}
+        if (tool, action) == ("ableton_device", "get_parameters"):
+            return {"parameters": []}
+        if (tool, action) == ("ableton_device", "get_input_routing"):
+            return {"has_input_routing": False}
+        raise AssertionError(f"unrouted probe {tool}.{action} {params}")
+    return probe
+
+
+def _old_snapshot_with_preset():
+    """The song's committed snapshot: the rack was loaded by preset_query, which
+    the live walk cannot see and the preserve pass carries forward."""
+    return {"song": {}, "returns": [], "tracks": [{
+        "index": 1, "name": "Drums", "type": "midi",
+        "devices": [{"index": 1, "class": "Drum Rack", "name": "Kit-Core 909",
+                     "preset_query": dict(KIT_QUERY)}],
+    }]}
+
+
+def _capture(tmp_path, song, pads, library, **kw):
+    return assemble_snapshot_via_probes(
+        _kit_probe(pads, **kw.pop("probe_kw", {})),
+        old_snapshot=kw.pop("old", _old_snapshot_with_preset()),
+        song_dir=tmp_path / song, kit_cache=library,
+    )
+
+
+def test_a_capture_with_drum_pads_writes_a_kit_library_entry(tmp_path):
+    library = tmp_path / "kits" / "cache.json"
+    snap = _capture(tmp_path, "song-a", [("Kick", 36), ("Snare", 38)], library)
+    identity = KL.kit_identity({"preset_query": KIT_QUERY})
+    entry = KL.lookup(identity, path=library)
+    assert entry is not None
+    assert entry["mappings"] == [
+        {"chain_name": "Kick", "midi_note": 36},
+        {"chain_name": "Snare", "midi_note": 38},
+    ]
+    assert entry["source_song"] == "song-a"
+    assert entry["captured_at"] == snap["captured_at"]
+    assert entry["label"] == "Kit-Core 909"
+    # The identity came from the carried-forward preset, not the weak name.
+    assert entry["tier"] == KL.TIER_PRESET_QUERY
+
+
+def test_a_capture_without_a_preset_records_under_the_name_tier(tmp_path):
+    library = tmp_path / "kits" / "cache.json"
+    _capture(tmp_path, "song-a", [("Kick", 36)], library, old=None)
+    kits = KL.read_cache(library)["kits"]
+    assert [KL.identity_tier(i) for i in kits] == [KL.TIER_NAME]
+
+
+def test_an_unnamed_rack_is_not_recorded(tmp_path):
+    library = tmp_path / "kits" / "cache.json"
+    _capture(tmp_path, "song-a", [("Kick", 36)], library, old=None,
+             probe_kw={"name": "Drum Rack"})
+    assert KL.read_cache(library) is None
+
+
+def test_a_capture_without_pads_records_nothing(tmp_path):
+    library = tmp_path / "kits" / "cache.json"
+    snap = _capture(tmp_path, "song-a", [], library)
+    assert "drum_pads" not in snap["tracks"][0]["devices"][0]
+    assert KL.read_cache(library) is None
+
+
+def test_an_unreadable_kit_library_warns_and_the_capture_completes(tmp_path):
+    library = tmp_path / "kits" / "cache.json"
+    library.parent.mkdir(parents=True)
+    library.write_text("{corrupt")
+    with pytest.warns(UserWarning, match="not added to the kit library"):
+        snap = _capture(tmp_path, "song-a", [("Kick", 36)], library)
+    assert snap["tracks"][0]["devices"][0]["drum_pads"] == [
+        {"chain_name": "Kick", "midi_note": 36},
+    ]
+    assert library.read_text() == "{corrupt"
+
+
+def _song_with_preset_rack(conn, name):
+    sid = M.create_song(conn, name=name, key="C")
+    tid = M.create_track(conn, song_id=sid, track_index=1, name="Drums", kind="midi")
+    ch = M.create_device_chain(conn, parent_track_id=tid, position=0)
+    return M.create_device(conn, chain_id=ch, position=1, kind="Drum Rack",
+                           display_name="Kit-Core 909",
+                           class_name="DrumGroupDevice", preset_query=KIT_QUERY)
+
+
+def test_song_a_capture_seeds_new_song_b_and_b_never_alters_a(tmp_path):
+    """End to end: song A's capture fills the library; song B (its own DB, no
+    pad_info of its own) resolves the kit from it; song B's later, different
+    capture replaces the shared entry but never song A's own mapping, and
+    song A is told they disagree."""
+    library = tmp_path / "kits" / "cache.json"
+
+    snap_a = _capture(tmp_path, "song-a", [("Kick", 36), ("Ride", 51)], library)
+    conn_a = init_db(tmp_path / "a.db")
+    sid_a = replay_capture(conn_a, snap_a, song_name="song-a")
+    drums_a = next(t for t in Q.get_tracks_for_song(conn_a, sid_a)
+                   if t["name"] == "Drums")
+    rack_a = Q.get_devices_for_track(conn_a, drums_a["id"])[0]["id"]
+
+    conn_b = init_db(tmp_path / "b.db")
+    rack_b = _song_with_preset_rack(conn_b, "song-b")
+    with pytest.warns(UserWarning, match="seeded 2 pad mappings"):
+        kit_b = load_kit(conn_b, rack_b, seed_from_library=True,
+                         library_path=library)
+    assert kit_b.pitch_of("ride") == 51
+
+    with pytest.warns(UserWarning, match="different pads"):
+        _capture(tmp_path, "song-b", [("Kick", 36), ("Cowbell", 51)], library)
+    a_rows = [(r["chain_name"], r["midi_note"])
+              for r in Q.get_drum_pad_mappings(conn_a, rack_a)]
+    assert a_rows == [("Kick", 36), ("Ride", 51)]
+    with pytest.warns(UserWarning, match="song's own mapping is kept"):
+        kit_a = load_kit(conn_a, rack_a, seed_from_library=True,
+                         library_path=library)
+    assert kit_a.pitch_of("ride") == 51
+    conn_a.close()
+    conn_b.close()

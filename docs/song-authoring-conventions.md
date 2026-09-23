@@ -201,10 +201,19 @@ explicitly:
   it shifts by scale degrees within a `(key, mode)`, staying diatonic — use it for
   in-key sequences/lifts; plain `transpose` for chromatic/octave moves.
 - **The build-time conformance lint** (`theory.lint.lint_harmony`) is the read side:
-  it **fails the build** if a section declares harmonic movement but the parts
-  realize only the tonic (the harmonic-stasis bug), and warns on out-of-mode notes.
+  it **warns** when a section declares harmonic movement but the parts realize only
+  the tonic (the harmonic-stasis bug), and on out-of-mode notes. It never blocks
+  (LNT-1V9K): stasis can be a deliberate choice, so the lint asks and the song decides.
   Wire it via `Arrangement.section_lints(harmony_layers=["02 Bass"])` → `lint_harmony(...)`.
   Harmony authored-but-unrealized is caught here, not by ear.
+- **Declared constraints** (`hallucinote.constraint`) verify a rule the *song*
+  declares; the framework ships none. Write a predicate
+  `(notes, ctx) -> ConstraintFinding | None` in `build.py` (scope by `n["track"]`, place
+  notes with `ctx.bar_of` / `ctx.beat_in_bar` / `ctx.is_strong_beat`, which follow the
+  meter map), wrap it as `Constraint(name, intent, predicate, decision_ref)`, and run
+  `analyze_constraints(arr.section_constraint_inputs(), CONSTRAINTS)`. Findings are
+  `info` / `warning` only; to enforce a rule, the song's own test asserts
+  `report.violations == ()`.
 
 Default to **sophistication** (extended chords, secondary dominants, borrowed
 chords, modal color); simple I–IV–V is fully supported but never the default. The

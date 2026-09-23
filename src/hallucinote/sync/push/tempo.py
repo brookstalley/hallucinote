@@ -20,7 +20,9 @@ def plan_push_tempo_map(
     real MCP gap — `ableton_automation` has no `song_tempo` target_kind
     (see hallucinote_mcp/.../guides/gaps.md "Arrangement-level tempo /
     signature automation"). Any tempo_map row at start_bar != 1.0 is
-    therefore skipped with an alert.
+    therefore skipped here with an alert. The scenes phase carries the ones
+    that start a section as scene tempi (heard on scene launch only); this
+    planner stays bar-1-only because it runs before any scene exists.
     """
     plan = PushPlan()
     rows = Q.get_tempo_map(conn, song_id)
@@ -49,7 +51,11 @@ def plan_push_tempo_map(
             f"per-bar tempo automation is an MCP gap on Live 12.4 — "
             f"ableton_automation has no 'song_tempo' target_kind "
             f"(see hallucinote_mcp/.../guides/gaps.md); "
-            f"{len(non_bar_1)} non-bar-1 tempo_map rows skipped"
+            f"{len(non_bar_1)} non-bar-1 tempo_map rows skipped here. A change "
+            f"that starts a section is written to that section's scene by the "
+            f"scenes phase, so it is heard when the scene is launched in "
+            f"session view; the arrangement and the render still play the "
+            f"bar-1 tempo"
         )
     return plan
 
@@ -115,8 +121,10 @@ def plan_push_time_signature_map(
             f"per-bar meter automation is an MCP gap on Live 12.4 — "
             f"ableton_automation has no 'song_signature' target_kind "
             f"(see hallucinote_mcp/.../guides/gaps.md); "
-            f"{len(non_bar_1)} non-bar-1 time_signature_map rows skipped. "
-            f"WHAT IS PUSHED IS UNAFFECTED: every position this engine "
+            f"{len(non_bar_1)} non-bar-1 time_signature_map rows skipped here "
+            f"(a change that starts a section is written to that section's "
+            f"scene by the scenes phase, heard only when the scene is launched "
+            f"in session view). WHAT IS PUSHED IS UNAFFECTED: every position this engine "
             f"authors is resolved through the meter map into absolute beats, "
             f"which is the unit Live anchors arrangement content in, so the "
             f"score's placements do not depend on Live's ruler. What is lost "

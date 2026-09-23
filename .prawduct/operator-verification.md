@@ -33,6 +33,29 @@ pending entries when `operator_verification_required: true`.
 
 ---
 
+## #487 — the ruff I001/UP sweep flips the Remote Script fingerprint (2026-09-23) — PENDING
+
+Issue **#487**. One mechanical `ruff check --fix` commit touched files under
+`_FINGERPRINT_PATHS` (import order, unquoted annotations, a few f-strings), so
+the vendored Remote Script is stale by construction. The sweep also applied `UP`
+rewrites Live-side (`socket.timeout` → `TimeoutError`, `typing.Callable` →
+`collections.abc.Callable`), which are safe on Live 12's embedded Python 3.11;
+a real load is the only thing that proves it. **Visual change: no.**
+
+**Fingerprint flip: YES — re-vendor REQUIRED** before any Live work on this
+branch. Batch it with #479's Live boxes below: one install + Live restart covers
+both.
+
+- [ ] **Re-vendor and handshake.** `/ableton-mcp-install`, fully quit and reopen
+  Live 12, then any MCP call: the version handshake reports `matched`, and
+  preflight's advisory vendored fingerprint matches the source tree.
+- [ ] **The Control Surface loads and serves.** The Live status bar shows
+  "Hallucinote MCP listening on port …", and one `ableton_session` read and one
+  push complete — the sweep reordered imports in `remote_script/` and the
+  handlers, which only a real load exercises.
+
+---
+
 ## #479 — a ramp reaches Live as a ramp (2026-09-22) — PENDING
 
 Issue **#479**. The session-clip push now sends a `linear` / `fast` / `slow`

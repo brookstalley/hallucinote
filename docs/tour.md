@@ -189,7 +189,7 @@ First render:
 - master at **+5.51 dBTP** with **257 true-peak overshoots** — clipping, hard
 - the bass flagged as the masked instrument in **all eight sections** (0.56–0.70 against the summed bed), sitting **9.7 LU** below the loudest stem
 
-The measured numbers ship with the song — [`analysis/`](../examples/punk-fate/analysis/) holds the before and after reports.
+The measured numbers ship with the song — the before report in [`analysis/`](../examples/punk-fate/analysis/20260811T051012Z.json), and the after report in [`measurements/`](../examples/punk-fate/measurements/20260811T051617Z.json), where [`decisions/07`](../examples/punk-fate/decisions/07-the-bass-carries-the-engine.md) cites it.
 What makes this a *mix review* is what the agent did with the numbers, in its own words:
 
 > The report is unanimous: **the bass is the maskee in every one of the eight

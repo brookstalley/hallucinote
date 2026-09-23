@@ -30,6 +30,13 @@ _QUICKSTART = _REPO / "docs" / "quickstart.md"
 _ASSETS = _REPO / "docs" / "assets"
 _BUILD = _REPO / "examples" / "punk-fate" / "build.py"
 _ANALYSIS = _REPO / "examples" / "punk-fate" / "analysis"
+_MEASUREMENTS = _REPO / "examples" / "punk-fate" / "measurements"
+# The mix-review pair the tour's beat 8 quotes. The "after" run was promoted
+# to measurements/ because decisions/07 cites it (its stem rows are pre-fader);
+# the "before" run stays in analysis/ as that run's compare_to baseline. See
+# docs/song-authoring-conventions.md → Filesystem layout for the rule.
+_BEFORE_REPORT = _ANALYSIS / "20260811T051012Z.json"
+_AFTER_REPORT = _MEASUREMENTS / "20260811T051617Z.json"
 
 # The committed-media byte cap — the repo is public and its history
 # permanent, so media weight is a one-way door.
@@ -232,16 +239,24 @@ def test_quoted_chapter2_numbers_match_the_committed_measurements():
 
 def test_quoted_mix_numbers_match_the_committed_reports():
     """The tour's beat-8/9 story quotes the measured before/after. Recompute
-    those numbers from the committed analysis JSONs and require the tour to
-    carry exactly them."""
+    those numbers from the committed before and after reports and require the
+    tour to carry exactly them."""
     tour = _TOUR.read_text(encoding="utf-8")
-    reports = sorted(_ANALYSIS.glob("*.json"))
-    assert len(reports) == 2, (
-        f"expected the before and after analysis reports in {_ANALYSIS}, "
-        f"found {[p.name for p in reports]}"
+    in_analysis = sorted(p.name for p in _ANALYSIS.glob("*.json"))
+    assert in_analysis == [_BEFORE_REPORT.name], (
+        f"expected exactly the before report {_BEFORE_REPORT.name} in "
+        f"{_ANALYSIS}, found {in_analysis}"
     )
-    before = json.loads(reports[0].read_text(encoding="utf-8"))
-    after = json.loads(reports[1].read_text(encoding="utf-8"))
+    assert _AFTER_REPORT.is_file(), (
+        f"the after report is missing from {_MEASUREMENTS}: {_AFTER_REPORT.name}"
+    )
+    before = json.loads(_BEFORE_REPORT.read_text(encoding="utf-8"))
+    after = json.loads(_AFTER_REPORT.read_text(encoding="utf-8"))
+    # The pair is a pair: the after report's delta was computed against the
+    # before report, so a swapped or replaced file fails here, not silently.
+    assert after["compare_to"]["baseline"]["ref"] == (
+        f"{_ANALYSIS.name}/{_BEFORE_REPORT.name}"
+    )
     expectations = [
         f"+{before['delivered_true_peak_dbtp']:.2f} dBTP",  # +5.51 dBTP
         f"{len(before['overshoots'])} true-peak overshoots",  # 257

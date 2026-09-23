@@ -88,10 +88,11 @@ Ratified 2026-08-10. These bind future work; the narrative above describes it.
   makes the event log a *lie*, and a log that is wrong in unknown places is worse than no
   log, because every future reader trusts it. This is the one failure this design cannot
   absorb.
-  Scope: **writes**. Reads may use `conn.execute` directly — a `SELECT` cannot make the
-  log lie, and the norm's original "no raw SQL in callers, *ever*" was wider than the why
-  above justifies. Narrowed by owner ruling 2026-09-08 (JANITOR-2026-09 R1), the first
-  Norm Health sweep, which measured 22 sites outside `db/`: 5 writes and 17 reads.
+  Scope: **writes** — a `SELECT` cannot make the log lie, so this why does not reach
+  reads (owner ruling 2026-09-08, JANITOR-2026-09 R1). Reads go through `db.queries`
+  for a different reason: one read surface keeps each query in one place to find, fix
+  and scope (#486, 2026-09-23). Both halves are locked by
+  `tests/preferences/test_no_raw_sql_outside_db.py`.
   Bounded exception (writes): **`markdown_refs.py`** writes `markdown_refs` and
   `markdown_refs_fts` with raw SQL, and does not emit events. It is a projection rebuilt
   from disk, not a domain mutation — the audit-side event (`MARKDOWN_REF_RECORDED`) fires

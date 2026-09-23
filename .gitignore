@@ -126,3 +126,9 @@ examples/*/_capture/
 
 # Delegate briefs are per-worktree dispatch records, never committed.
 .prawduct/.delegate-brief.md
+
+# Prawduct session files
+.prawduct/.test-report.xml
+.prawduct/.test-report.xml.scope.json
+.prawduct/.critic-review-dispatch.json
+.prawduct/.pr-review-dispatch.json

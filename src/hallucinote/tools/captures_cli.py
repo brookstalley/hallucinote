@@ -10,8 +10,9 @@ that must outlive the window.
 
 Deleting an old take is safe because the durable measurement is the MixReport in
 ``songs/<slug>/analysis/``, not the audio: analysis reads a take once and writes
-a self-contained JSON, and baseline comparison resolves against those JSONs. The
-reports are never swept. What a prune costs is the ability to re-analyze that
+a self-contained JSON, and baseline comparison resolves against those JSONs.
+Reports are swept only by `hallucinote evidence prune`, and never a cited,
+reachable or pinned one. What a prune costs is the ability to re-analyze that
 specific take with different parameters.
 
 Commands::

@@ -238,3 +238,10 @@ def test_pin_refuses_what_is_not_a_report(workspace, capsys):
     song = _song(workspace)
     assert evidence_cli.main(["pin", str(song / "analysis")]) == 2
     assert "not a report file" in capsys.readouterr().err
+
+
+def test_evidence_is_registered_on_the_hallucinote_cli():
+    from hallucinote import cli
+
+    assert cli._SUBCOMMANDS["evidence"] == ("hallucinote.tools.evidence_cli", "main")
+    assert "evidence" in cli._SUMMARY

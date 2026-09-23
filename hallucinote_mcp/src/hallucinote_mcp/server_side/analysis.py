@@ -806,9 +806,12 @@ def analyze_handler(
     # A directory-local `*` would beat the root file's silence and quietly make
     # a tracked artifact class uncommittable.
     #
-    # `init_workspace.GITIGNORE_BLOCK` carries `**/analysis/`, which contradicts
-    # both. That conflict predates this branch and is the owner's to settle; it
-    # is named here rather than resolved by whichever writer ran last.
+    # `init_workspace.GITIGNORE_BLOCK` carries `**/analysis/`. That does not
+    # contradict the root `.gitignore`: they govern different trees. This repo
+    # tracks `examples/*/analysis/` as shipped documentation, while a scaffolded
+    # workspace keeps `analysis/` local and commits the runs a decision cites in
+    # `measurements/` (#455). docs/song-authoring-conventions.md → Filesystem
+    # layout states the split.
 
     # Heartbeat=running before analyze_mix — analyze_mix has no progress
     # callback (and the spec is not to plumb one in), so the pre/post writes

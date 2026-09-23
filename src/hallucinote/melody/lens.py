@@ -52,7 +52,7 @@ readings, declared-profile grading, and learn-back are friction-driven follow-on
 from __future__ import annotations
 
 import statistics
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -234,8 +234,9 @@ class MelodicLine:
     # Per-LBDM-phrase ``(contour_shape, apex_pitch, apex_position)`` — the contour
     # facts recomputed at the PHRASE unit (research C8b), where the arch actually
     # lives. A looping hook reads ``level`` whole-section but keeps its per-phrase
-    # shape here. Empty tuple for a line too short to segment (one phrase = the
-    # whole-line ``contour_shape``).
+    # shape here, and a declared contour_intent / apex_position is graded against
+    # these phrases for such a line (``_graded_phrases``). Empty tuple for a line
+    # that does not segment (one phrase = the whole-line ``contour_shape``).
     phrase_contours: tuple[tuple[ContourShape, int | None, float | None], ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
@@ -430,12 +431,86 @@ def _classify(ambitus_semitones: int, onset_count: int) -> Classification:
     return "active"
 
 
+# One phrase as phrase-altitude grading sees it: its 1-based number in the line (so
+# a finding can name it), its measured shape, and where it crests (0..1 within the
+# phrase).
+_GradedPhrase = tuple[int, ContourShape, float | None]
+
+
+def _graded_phrases(
+    contour_shape: ContourShape,
+    phrase_contours: Sequence[tuple[ContourShape, int | None, float | None]],
+) -> tuple[_GradedPhrase, ...]:
+    """The phrases ``contour_intent`` / ``apex_position`` are graded against, or
+    ``()`` to grade the whole line.
+
+    Phrase altitude applies when the line segments into more than one phrase AND
+    the whole line reads ``level``. Repeating a shaped phrase is what flattens a
+    line's contour to ``level`` (``segmentation``), so a level whole-line reading
+    carries no shape and the phrases are the only altitude where the declared shape
+    can be seen. A whole line that already has a net shape is graded as that shape:
+    LBDM also splits unbroken lines at their turning points (a single rising-and-
+    falling line reads as a rising fragment and a falling one), and grading those
+    fragments would invent a mismatch on a line that realizes its declaration.
+
+    Phrases too short to read a shape (``insufficient-data``) neither realize nor
+    contradict a declaration, so they are left out of the count; when none remain
+    the whole line is graded."""
+    if contour_shape != "level" or not phrase_contours:
+        return ()
+    return tuple(
+        (number, shape, position)
+        for number, (shape, _apex_pitch, position) in enumerate(phrase_contours, start=1)
+        if shape != "insufficient-data"
+    )
+
+
+def _phrase_agreement(
+    phrases: Sequence[_GradedPhrase], realizes: Callable[[ContourShape], bool]
+) -> tuple[int, int, tuple[_GradedPhrase, ...]]:
+    """``(matched, total, deviating)`` — how many phrases realize a shape aim, out of
+    how many, and which do not (named in a finding's detail, never counted as
+    failures on their own)."""
+    deviating = tuple(p for p in phrases if not realizes(p[1]))
+    return len(phrases) - len(deviating), len(phrases), deviating
+
+
+def _majority(matched: int, total: int) -> bool:
+    """A STRICT majority. Grading on ALL phrases would flag a deliberately varied
+    final phrase — idiomatic writing — and a modal/plurality rule would let 2 of 5
+    "match", which no listener would call the line's shape."""
+    return matched * 2 > total
+
+
+def _lacks_net_shape(
+    contour_intent: str | None,
+    contour_shape: ContourShape,
+    phrases: Sequence[_GradedPhrase],
+) -> bool:
+    """Whether a definite declared contour meets a line with no net shape — the
+    contradicted-contour half of ``aimless``. A declared ``level`` is realized by no
+    net shape, so it is never contradicted this way (a shaped line against it is the
+    re-shape question). At phrase altitude, the line lacks a net shape unless a
+    strict majority of its phrases have one."""
+    if contour_intent in (None, "free", "level"):
+        return False
+    if phrases:
+        matched, total, _ = _phrase_agreement(phrases, lambda s: s != "level")
+        return not _majority(matched, total)
+    return contour_shape == "level"
+
+
+def _name_phrase_shapes(phrases: Sequence[_GradedPhrase]) -> str:
+    return ", ".join(f"phrase {n} reads {shape}" for n, shape, _pos in phrases)
+
+
 def _shaped_reading(
     profile: MelodicProfile | None,
     *,
     contour_shape: ContourShape,
     onset_count: int,
     repetition_number: float | None = None,
+    phrases: Sequence[_GradedPhrase] = (),
 ) -> ShapedReading:
     """The profile-RELATIVE shaped-vs-aimless reading (design §4) — the recorded
     universal-verdict correction made permanent.
@@ -457,7 +532,8 @@ def _shaped_reading(
         repetition was intended. "Shaped" means "doing what it set out to do," NOT
         "good." A line that satisfies ANY declared aim is shaped — it is not wandering.
       * ``aimless`` — EVERY declared aim is contradicted: the line has NO net shape
-        (measures ``level``) where a definite contour was intended, AND it does not
+        (measures ``level``) where a definite contour was intended (a declared
+        ``level`` is realized by having none, so it never contradicts), AND it does not
         repeat its cell where high repetition was intended. The line wanders relative
         to *its own* stated aim. NOTE a DIFFERENT definite shape than declared is the
         contour-mismatch re-shape QUESTION, NOT aimlessness — only a no-net-shape
@@ -469,6 +545,10 @@ def _shaped_reading(
     Chunk 3 graded on ``contour_intent`` alone (``repetition_number`` was
     ``None``-tolerant); Chunk 4 supplies the real repetition number and folds in the
     ``repetition_appetite`` direction.
+
+    ``phrases`` (from :func:`_graded_phrases`) moves the net-shape test to phrase
+    altitude: a phrase-looping line has a net shape when a strict majority of its
+    phrases do, whatever its whole-line reading.
     """
     if profile is None or onset_count < _STATIC_FINDING_MIN_NOTES:
         return "ungraded"
@@ -484,12 +564,13 @@ def _shaped_reading(
 
     # Per-aim satisfaction. A definite contour aim is SATISFIED by any net shape (a
     # non-"level" measured contour) — a different shape than declared is a re-shape
-    # question, not a failure of the "have a shape" aim. The high-repetition aim is
-    # satisfied by a cell-covered line (the PENDING by-ear edge; an unmeasurable
-    # repetition number does not contradict the aim, so it counts as satisfied —
-    # never invent a verdict from missing data).
-    contour_satisfied = definite_contour and contour_shape != "level"
-    contour_contradicted = definite_contour and contour_shape == "level"
+    # question, not a failure of the "have a shape" aim; a declared ``level`` is
+    # satisfied by having none. The high-repetition aim is satisfied by a
+    # cell-covered line (the PENDING by-ear edge; an unmeasurable repetition number
+    # does not contradict the aim, so it counts as satisfied — never invent a
+    # verdict from missing data).
+    contour_contradicted = _lacks_net_shape(profile.contour_intent, contour_shape, phrases)
+    contour_satisfied = definite_contour and not contour_contradicted
     repetition_satisfied = (
         profile.repetition_appetite == "high"
         and (repetition_number is None or repetition_number >= _REPETITION_HIGH_MIN)
@@ -556,6 +637,7 @@ def _line(
         contour_shape=shape,
         onset_count=onset_count,
         repetition_number=rep_coverage,
+        phrases=_graded_phrases(shape, phrase_contours),
     )
 
     return MelodicLine(
@@ -658,6 +740,10 @@ def _profile_findings(
     # All profile-relative findings gate on enough notes to trust the call (the 2a
     # _STATIC_FINDING_MIN_NOTES discipline) — a short line never false-nags.
     enough = line.onset_count >= _STATIC_FINDING_MIN_NOTES
+    # The altitude contour_intent / apex_position are graded at: the phrases of a
+    # phrase-looping line, or () for the whole line (see _graded_phrases).
+    phrases = _graded_phrases(line.contour_shape, line.phrase_contours)
+    definite_contour = profile.contour_intent not in (None, "free")
 
     # harmonic_freedom="low" (chord-tone-locked) contradicted by abundant NCT share.
     # (declared "high" instead SUPPRESSES the 2a unresolved-nct finding above — that
@@ -688,10 +774,27 @@ def _profile_findings(
     # ``level`` case is handled by the aimless finding below (a no-net-shape line
     # against a declared shape is the "you wanted shape, there is none" question, not
     # a "different definite shape" re-shape question), so it is excluded here to
-    # avoid double-reporting the same fact.
-    if (
-        profile.contour_intent is not None
-        and profile.contour_intent != "free"
+    # avoid double-reporting the same fact. At phrase altitude the declared shape
+    # must be realized by a strict majority of the phrases, and the finding names
+    # the split and the phrases that read otherwise.
+    if definite_contour and enough and phrases:
+        intent = profile.contour_intent
+        matched, total, deviating = _phrase_agreement(phrases, lambda s: s == intent)
+        if not _majority(matched, total) and not _lacks_net_shape(
+            intent, line.contour_shape, phrases
+        ):
+            out.append(MelodyFinding(
+                kind="contour-intent-mismatch", severity="info", section=section,
+                track=line.track_name,
+                detail=(
+                    f"{line.track_name}: you declared a {intent} contour, but "
+                    f"{matched} of {total} phrases read {intent} "
+                    f"({_name_phrase_shapes(deviating)}) — intended re-shape, or did "
+                    f"the climax move?"
+                ),
+            ))
+    elif (
+        definite_contour
         and line.contour_shape not in ("insufficient-data", "level")
         and line.contour_shape != profile.contour_intent
         and enough
@@ -715,8 +818,17 @@ def _profile_findings(
         # mode-aware evidence: name the contradicted aim(s) so the question is
         # precise (a no-net-shape line vs an un-repeating high-repetition line).
         evidence: list[str] = []
-        if profile.contour_intent not in (None, "free") and line.contour_shape == "level":
-            evidence.append(f"reads {line.contour_shape} with no net shape")
+        if _lacks_net_shape(profile.contour_intent, line.contour_shape, phrases):
+            if phrases:
+                matched, total, deviating = _phrase_agreement(
+                    phrases, lambda s: s != "level"
+                )
+                evidence.append(
+                    f"has a net shape in {matched} of {total} phrases "
+                    f"({_name_phrase_shapes(deviating)})"
+                )
+            else:
+                evidence.append(f"reads {line.contour_shape} with no net shape")
         if (
             profile.repetition_appetite == "high"
             and line.repetition_coverage is not None
@@ -725,20 +837,47 @@ def _profile_findings(
             evidence.append(
                 f"repeats a cell across only {line.repetition_coverage:.0%} of itself"
             )
-        out.append(MelodyFinding(
-            kind="aimless-line", severity="info", section=section,
-            track=line.track_name,
-            detail=(
-                f"{line.track_name}: you declared a shaped line "
-                f"(contour_intent={profile.contour_intent!r}, "
-                f"repetition_appetite={profile.repetition_appetite!r}), but it "
-                f"{' and '.join(evidence)} — intended, or has the line wandered off "
-                f"the shape it set out to make?"
-            ),
-        ))
+        # No named contradicted aim, no question: the finding is only ever asked
+        # about something the author can see in the line.
+        if evidence:
+            out.append(MelodyFinding(
+                kind="aimless-line", severity="info", section=section,
+                track=line.track_name,
+                detail=(
+                    f"{line.track_name}: you declared a shaped line "
+                    f"(contour_intent={profile.contour_intent!r}, "
+                    f"repetition_appetite={profile.repetition_appetite!r}), but it "
+                    f"{' and '.join(evidence)} — intended, or has the line wandered "
+                    f"off the shape it set out to make?"
+                ),
+            ))
 
-    # apex_position vs the measured apex position (tolerance band).
-    if (
+    # apex_position vs the measured apex position (tolerance band). At phrase
+    # altitude the measured position is the MEDIAN of the phrases' apexes, so one
+    # phrase with a displaced peak cannot move where the line generally crests; the
+    # phrases outside the tolerance are named.
+    if profile.apex_position is not None and enough and phrases:
+        declared = profile.apex_position
+        positions = [pos for _n, _s, pos in phrases if pos is not None]
+        crest = statistics.median(positions) if positions else None
+        if crest is not None and abs(crest - declared) > _APEX_POSITION_TOLERANCE:
+            displaced = ", ".join(
+                f"phrase {n} crests at {pos:.0%}"
+                for n, _s, pos in phrases
+                if pos is not None and abs(pos - declared) > _APEX_POSITION_TOLERANCE
+            )
+            out.append(MelodyFinding(
+                kind="apex-position-mismatch", severity="info", section=section,
+                track=line.track_name,
+                detail=(
+                    f"{line.track_name}: you intended the climax at {declared:.0%} "
+                    f"of each phrase, but the phrases crest at a median {crest:.0%} "
+                    f"({displaced}) — intended lift placement, or has the peak "
+                    f"drifted?"
+                ),
+                metric=crest,
+            ))
+    elif (
         profile.apex_position is not None
         and line.apex_position is not None
         and abs(line.apex_position - profile.apex_position) > _APEX_POSITION_TOLERANCE

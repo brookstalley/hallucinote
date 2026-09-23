@@ -1907,7 +1907,7 @@ def test_replay_does_not_warn_on_clean_stamped_snapshot(conn, recwarn):
 
 
 
-# ---------- kit library: capture records every captured Drum Rack ----------
+# ---------- kit library: an ACCEPTED capture records its Drum Racks ----------
 
 KIT_QUERY = {"root": "drums", "pattern": "Kit-Core 909"}
 
@@ -1956,17 +1956,68 @@ def _old_snapshot_with_preset():
     }]}
 
 
-def _capture(tmp_path, song, pads, library, **kw):
+def _capture(tmp_path, song, pads, **kw):
+    """A capture only: the candidate snapshot, nothing recorded anywhere."""
     return assemble_snapshot_via_probes(
         _kit_probe(pads, **kw.pop("probe_kw", {})),
         old_snapshot=kw.pop("old", _old_snapshot_with_preset()),
-        song_dir=tmp_path / song, kit_cache=library,
+        song_dir=tmp_path / song,
     )
 
 
-def test_a_capture_with_drum_pads_writes_a_kit_library_entry(tmp_path):
+def _accept(snap, song, library):
+    """What `/song-snapshot` does once the author says yes: record the
+    now-canonical snapshot's kits."""
+    return KL.record_snapshot(snap, source_song=song, path=library)
+
+
+def _captured_and_accepted(tmp_path, song, pads, library, **kw):
+    snap = _capture(tmp_path, song, pads, **kw)
+    _accept(snap, song, library)
+    return snap
+
+
+@pytest.fixture
+def library_guard(tmp_path, monkeypatch):
+    """Point the default library at a temp file and fail on any write, so a
+    capture that reaches the library ambiently is caught rather than landing in
+    the developer's home directory."""
+    library = tmp_path / "default-kits" / "cache.json"
+    monkeypatch.setattr(KL, "cache_path", lambda: library)
+
+    def refuse(*a, **k):
+        raise AssertionError("capture wrote the kit library before acceptance")
+
+    monkeypatch.setattr(KL, "write_cache", refuse)
+    return library
+
+
+def test_a_capture_alone_never_touches_the_kit_library(tmp_path, library_guard):
+    """The capture is a candidate the author may still reject, so building it
+    records nothing: a rejected capture leaves the library exactly as it was."""
+    snap = _capture(tmp_path, "song-a", [("Kick", 36), ("Snare", 38)])
+    assert snap["tracks"][0]["devices"][0]["drum_pads"] == [
+        {"chain_name": "Kick", "midi_note": 36},
+        {"chain_name": "Snare", "midi_note": 38},
+    ]
+    assert not library_guard.exists()
+
+
+def test_a_rejected_capture_leaves_the_prior_entry_in_place(tmp_path):
     library = tmp_path / "kits" / "cache.json"
-    snap = _capture(tmp_path, "song-a", [("Kick", 36), ("Snare", 38)], library)
+    _captured_and_accepted(tmp_path, "song-a", [("Kick", 36), ("Ride", 51)], library)
+    before = library.read_text()
+    # A later capture with a different layout, which the author then rejects:
+    # /song-snapshot's "no" deletes the refresh and never runs `kits record`.
+    _capture(tmp_path, "song-a", [("Kick", 36), ("Cowbell", 51)])
+    assert library.read_text() == before
+
+
+def test_an_accepted_capture_with_drum_pads_writes_a_kit_library_entry(tmp_path):
+    library = tmp_path / "kits" / "cache.json"
+    snap = _captured_and_accepted(
+        tmp_path, "song-a", [("Kick", 36), ("Snare", 38)], library,
+    )
     identity = KL.kit_identity({"preset_query": KIT_QUERY})
     entry = KL.lookup(identity, path=library)
     assert entry is not None
@@ -1983,34 +2034,42 @@ def test_a_capture_with_drum_pads_writes_a_kit_library_entry(tmp_path):
 
 def test_a_capture_without_a_preset_records_under_the_name_tier(tmp_path):
     library = tmp_path / "kits" / "cache.json"
-    _capture(tmp_path, "song-a", [("Kick", 36)], library, old=None)
+    _captured_and_accepted(tmp_path, "song-a", [("Kick", 36)], library, old=None)
     kits = KL.read_cache(library)["kits"]
     assert [KL.identity_tier(i) for i in kits] == [KL.TIER_NAME]
 
 
 def test_an_unnamed_rack_is_not_recorded(tmp_path):
     library = tmp_path / "kits" / "cache.json"
-    _capture(tmp_path, "song-a", [("Kick", 36)], library, old=None,
-             probe_kw={"name": "Drum Rack"})
+    snap = _capture(tmp_path, "song-a", [("Kick", 36)], old=None,
+                    probe_kw={"name": "Drum Rack"})
+    assert _accept(snap, "song-a", library) == [
+        {"identity": None, "label": "Drum Rack", "status": "no identity"},
+    ]
     assert KL.read_cache(library) is None
 
 
 def test_a_capture_without_pads_records_nothing(tmp_path):
     library = tmp_path / "kits" / "cache.json"
-    snap = _capture(tmp_path, "song-a", [], library)
+    snap = _capture(tmp_path, "song-a", [])
     assert "drum_pads" not in snap["tracks"][0]["devices"][0]
+    assert _accept(snap, "song-a", library) == []
     assert KL.read_cache(library) is None
 
 
-def test_an_unreadable_kit_library_warns_and_the_capture_completes(tmp_path):
+def test_an_unreadable_kit_library_never_affects_the_capture(tmp_path):
+    """The capture completes whatever state the library is in; recording the
+    accepted snapshot then refuses loudly and leaves the corrupt file for the
+    author to reset, rather than replacing it."""
     library = tmp_path / "kits" / "cache.json"
     library.parent.mkdir(parents=True)
     library.write_text("{corrupt")
-    with pytest.warns(UserWarning, match="not added to the kit library"):
-        snap = _capture(tmp_path, "song-a", [("Kick", 36)], library)
+    snap = _capture(tmp_path, "song-a", [("Kick", 36)])
     assert snap["tracks"][0]["devices"][0]["drum_pads"] == [
         {"chain_name": "Kick", "midi_note": 36},
     ]
+    with pytest.raises(ValueError, match="unreadable"):
+        _accept(snap, "song-a", library)
     assert library.read_text() == "{corrupt"
 
 
@@ -2024,13 +2083,16 @@ def _song_with_preset_rack(conn, name):
 
 
 def test_song_a_capture_seeds_new_song_b_and_b_never_alters_a(tmp_path):
-    """End to end: song A's capture fills the library; song B (its own DB, no
-    pad_info of its own) resolves the kit from it; song B's later, different
-    capture replaces the shared entry but never song A's own mapping, and
-    song A is told they disagree."""
+    """End to end: song A's accepted capture fills the library; song B (its own
+    DB, no pad_info of its own) resolves the kit from it; song B's later,
+    different capture changes nothing until it is accepted, then replaces the
+    shared entry but never song A's own mapping, and song A is told they
+    disagree."""
     library = tmp_path / "kits" / "cache.json"
 
-    snap_a = _capture(tmp_path, "song-a", [("Kick", 36), ("Ride", 51)], library)
+    snap_a = _captured_and_accepted(
+        tmp_path, "song-a", [("Kick", 36), ("Ride", 51)], library,
+    )
     conn_a = init_db(tmp_path / "a.db")
     sid_a = replay_capture(conn_a, snap_a, song_name="song-a")
     drums_a = next(t for t in Q.get_tracks_for_song(conn_a, sid_a)
@@ -2044,8 +2106,12 @@ def test_song_a_capture_seeds_new_song_b_and_b_never_alters_a(tmp_path):
                          library_path=library)
     assert kit_b.pitch_of("ride") == 51
 
+    snap_b = _capture(tmp_path, "song-b", [("Kick", 36), ("Cowbell", 51)])
+    identity = KL.kit_identity({"preset_query": KIT_QUERY})
+    assert KL.lookup(identity, path=library)["source_song"] == "song-a"
     with pytest.warns(UserWarning, match="different pads"):
-        _capture(tmp_path, "song-b", [("Kick", 36), ("Cowbell", 51)], library)
+        _accept(snap_b, "song-b", library)
+    assert KL.lookup(identity, path=library)["source_song"] == "song-b"
     a_rows = [(r["chain_name"], r["midi_note"])
               for r in Q.get_drum_pad_mappings(conn_a, rack_a)]
     assert a_rows == [("Kick", 36), ("Ride", 51)]

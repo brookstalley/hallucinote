@@ -30,11 +30,12 @@ Then verify:
 ls songs/<slug>/captured_session.json
 ```
 
-If the file doesn't exist, this is an initial capture, not a refresh — there's nothing to diff against. Capture straight to the canonical file (no `.refresh` / diff step), then use this skill for subsequent refreshes:
+If the file doesn't exist, this is an initial capture, not a refresh — there's nothing to diff against. Capture straight to the canonical file (no `.refresh` / diff step), record its drum kits (see *Record the accepted kits* below), then use this skill for subsequent refreshes:
 
 ```bash
 "$PY" -m hallucinote.cli capture execute --song <slug> \
   --output songs/<slug>/captured_session.json
+"$PY" -m hallucinote.cli kits record songs/<slug>/captured_session.json --song <slug>
 ```
 
 Verify the bridge:
@@ -85,25 +86,33 @@ On **yes**:
   songs/<slug>/captured_session.refresh.json \
   -o songs/<slug>/captured_session.json
 rm songs/<slug>/captured_session.refresh.json
+"$PY" -m hallucinote.cli kits record songs/<slug>/captured_session.json --song <slug>
 ```
 
-On **no**: delete the `.refresh` file and stop.
+On **no**: delete the `.refresh` file and stop. Do not record kits.
 
 **If exit 1 (changes present):** show the user the stderr summary (the human one-screen format). Don't dump the full JSON unless they ask — it can be thousands of lines for a complex song.
 
 Then ask explicitly: *"overwrite `captured_session.json` with this refresh? (yes / no / show full diff)"*
 
-- **yes** → merge first, then move. The merge preserves sticky device fields (`browser_path` — captured at load time, not surfaced by list-time probes) so a refresh doesn't wipe the cross-machine fallback identity:
+- **yes** → merge first, then move, then record the accepted kits. The merge preserves sticky device fields (`browser_path` — captured at load time, not surfaced by list-time probes) so a refresh doesn't wipe the cross-machine fallback identity:
   ```bash
   "$PY" -m hallucinote.cli capture merge \
     songs/<slug>/captured_session.json \
     songs/<slug>/captured_session.refresh.json \
     -o songs/<slug>/captured_session.json
   rm songs/<slug>/captured_session.refresh.json
+  "$PY" -m hallucinote.cli kits record songs/<slug>/captured_session.json --song <slug>
   ```
   After the overwrite, tell the user the mix bake is **durable and the replay guard is now disarmed**: `captured_session.json` is stamped newer than any pulled edit, so the next `build.py` runs clean (no `StaleSnapshotError`, nothing reverted).
-- **no** → delete the `.refresh` file and stop. Tell the user "no changes written."
+- **no** → delete the `.refresh` file and stop. Tell the user "no changes written." Do not record kits: the rejected capture must not reach the kit library.
 - **show full diff** → cat the stdout JSON and re-ask.
+
+## Record the accepted kits
+
+`kits record` copies each captured Drum Rack's pad layout into this machine's kit library (`~/.hallucinote/kits/`), so another song that loads the same kit can seed its mapping with `load_kit(..., seed_from_library=True)` instead of its own `pad_info` run. Run it **only** on a snapshot the user has accepted — the canonical `captured_session.json`, after the overwrite (or after an initial capture). Never on the `.refresh.json`, which the command refuses: a layout recorded before the user sees the diff would seed other songs from a capture they may reject. Capture itself writes nothing to the library.
+
+Its output lists each kit as `new`, `unchanged` or `replaced`. On `replaced`, tell the user this song's layout for that kit now differs from the one another song captured; the earlier one is kept and `hallucinote kits list` shows both. A non-zero exit (an unreadable library) never undoes the snapshot write: tell the user the snapshot is saved, pass on the error's reset hint, and carry on.
 
 ## What the diff covers (and what it doesn't)
 

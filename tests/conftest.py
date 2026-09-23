@@ -110,20 +110,3 @@ settings.register_profile(
 # Default to dev; CI sets HYPOTHESIS_PROFILE=ci
 settings.load_profile("dev")
 
-
-@pytest.fixture(autouse=True)
-def _isolate_kit_library(request, monkeypatch, tmp_path_factory):
-    """Keep every test out of the real machine-local kit library.
-
-    `hallucinote.kit_library.cache_path()` points at `~/.hallucinote/kits/`,
-    and capture records into it by default, so a capture test whose fake probe
-    returns pads would otherwise write the developer's home directory. The
-    library's own tests pin and assert the real path deliberately, and pass
-    explicit paths everywhere else, so they are left alone.
-    """
-    if request.node.path.name == "test_kit_library.py":
-        return
-    import hallucinote.kit_library as kit_library
-
-    cache = tmp_path_factory.mktemp("kit-library") / "cache.json"
-    monkeypatch.setattr(kit_library, "cache_path", lambda: cache)

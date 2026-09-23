@@ -48,6 +48,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -614,7 +615,7 @@ def plan_report_sweep(
 
 
 def citing_files(
-    song_dir: Path | str, extra_roots: tuple[Path | str, ...] | list[Path | str] = (),
+    song_dir: Path | str, extra_roots: Sequence[Path | str] = (),
 ) -> list[Path]:
     """The documents a citation can be written in: the song's
     ``decisions/*.md``, plus ``extra_roots``.
@@ -698,7 +699,7 @@ def plan_song_report_sweep(
     *,
     keep: int,
     force: bool = False,
-    citing_roots: tuple[Path | str, ...] | list[Path | str] = (),
+    citing_roots: Sequence[Path | str] = (),
 ) -> ReportSweepPlan:
     """:func:`plan_report_sweep` for one song, with its references resolved.
 
@@ -742,7 +743,7 @@ def _evidence_files(directory: Path) -> list[Path]:
 def unaccounted_evidence(
     song_dir: Path | str,
     *,
-    citing_roots: tuple[Path | str, ...] | list[Path | str] = (),
+    citing_roots: Sequence[Path | str] = (),
 ) -> list[Unaccounted]:
     """Evidence files the retention rule cannot account for.
 

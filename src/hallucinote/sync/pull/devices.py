@@ -836,10 +836,9 @@ def _apply_nested_rack_chains_for_device(
     # Defense-in-depth link check, parallel to `_apply_devices_for_parent`:
     # the planner won't emit for unlinked parents, but a hand-crafted
     # results.json could route around that guard.
-    parent_chain = conn.execute(
-        "SELECT parent_track_id, parent_return_id FROM device_chains WHERE id = ?",
-        (rack["chain_id"],),
-    ).fetchone()
+    parent_chain = Q.get_device_chain(conn, rack["chain_id"])
+    # devices.chain_id is a NOT NULL foreign key, enforced on every connection.
+    assert parent_chain is not None
     parent_kind, parent_id = (
         ("track", parent_chain["parent_track_id"]) if parent_chain["parent_track_id"]
         else ("return", parent_chain["parent_return_id"])

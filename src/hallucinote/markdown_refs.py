@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePath
 from typing import Any
 
-from hallucinote.db import mutations as M
+from hallucinote.db import mutations as M, queries as Q
 from hallucinote.db.connection import transaction
 
 # ---------------------------------------------------------------------------
@@ -611,9 +611,7 @@ def _resolve_song_id(conn: sqlite3.Connection, relpath: str) -> str | None:
     m = _SONG_PATH_RE.match(relpath)
     if not m:
         return None
-    row = conn.execute(
-        "SELECT id FROM songs WHERE name = ?", (m.group(1),)
-    ).fetchone()
+    row = Q.get_song_by_name(conn, m.group(1))
     return row["id"] if row else None
 
 

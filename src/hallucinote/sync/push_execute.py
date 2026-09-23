@@ -458,11 +458,7 @@ def _attempt_load_fallback(
     if not key.startswith("device:"):
         return None
     device_id = key.split(":", 1)[1]
-    row = conn.execute(
-        "SELECT kind, display_name, class_name, browser_path_json "
-        "FROM devices WHERE id = ?",
-        (device_id,),
-    ).fetchone()
+    row = Q.get_device(conn, device_id)
     if row is None:
         return None
     cols = row.keys()

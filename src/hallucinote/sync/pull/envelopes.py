@@ -198,13 +198,7 @@ def _emit_pull_device_parameter(
     device_at = Q.get_ableton_link(
         conn, session_id=session_id, db_kind="device", db_id=device_id,
     )
-    chain_row = conn.execute(
-        """SELECT dc.parent_track_id, dc.parent_return_id, dc.parent_rack_device_id
-           FROM devices d
-           JOIN device_chains dc ON dc.id = d.chain_id
-           WHERE d.id = ?""",
-        (device_id,),
-    ).fetchone()
+    chain_row = Q.get_device_parent_chain(conn, device_id)
     if chain_row is None:
         plan.warn(
             f"envelope {envelope['id']} (device_parameter): device "
@@ -459,13 +453,7 @@ def _resolve_envelope_offset(
     placement disappeared between plan and apply, return None so the apply
     layer can warn-skip rather than mutate against stale routing."""
     if envelope["target_kind"] == "device_parameter":
-        chain_row = conn.execute(
-            """SELECT dc.parent_track_id
-               FROM devices d
-               JOIN device_chains dc ON dc.id = d.chain_id
-               WHERE d.id = ?""",
-            (envelope["target_device_id"],),
-        ).fetchone()
+        chain_row = Q.get_device_parent_chain(conn, envelope["target_device_id"])
         if chain_row is None or chain_row["parent_track_id"] is None:
             return None
         target_track_id = chain_row["parent_track_id"]

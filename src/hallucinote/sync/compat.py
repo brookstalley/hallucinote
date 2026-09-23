@@ -1006,11 +1006,9 @@ def check_song(
 
         song_dir = song_dir_for_conn(conn)
 
-        tracks = conn.execute(
-            "SELECT id, name FROM tracks WHERE song_id = ? AND kind != 'master' "
-            "ORDER BY track_index",
-            (song_id,),
-        ).fetchall()
+        tracks = [
+            t for t in Q.get_tracks_for_song(conn, song_id) if t["kind"] != "master"
+        ]
         for t in tracks:
             for chain in Q.get_device_chains_for_track(conn, t["id"]):
                 _walk_chain(
@@ -1020,10 +1018,7 @@ def check_song(
                     installed_packs=installed_packs, song_dir=song_dir,
                 )
 
-        returns = conn.execute(
-            "SELECT id, name FROM returns WHERE song_id = ? ORDER BY position",
-            (song_id,),
-        ).fetchall()
+        returns = Q.get_returns_for_song(conn, song_id)
         for r in returns:
             for chain in Q.get_device_chains_for_return(conn, r["id"]):
                 _walk_chain(

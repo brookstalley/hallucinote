@@ -73,9 +73,7 @@ def _resolve_song_id(conn: Any, slug: str | None) -> str | None:
     practice each song has its own DB, so the single-song row case is
     the path that fires. Returns None if no song exists in the DB."""
     if slug:
-        row = conn.execute(
-            "SELECT id FROM songs WHERE name = ?", (slug,),
-        ).fetchone()
+        row = Q.get_song_by_name(conn, slug)
         return row["id"] if row else None
     row = conn.execute(
         "SELECT id FROM songs ORDER BY created_at LIMIT 1",

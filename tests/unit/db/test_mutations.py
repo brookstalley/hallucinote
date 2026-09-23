@@ -2869,3 +2869,310 @@ def test_audio_field_domains_validated_at_authoring_time(conn):
     row = conn.execute("SELECT audio_gain FROM clips WHERE id = ?",
                        (cid,)).fetchone()
     assert row["audio_gain"] == 0.0
+
+
+# ---------- replace_breakpoints_in_span (#243) ----------
+#
+# One envelope is one timeline per Live automation lane; sections author
+# disjoint spans of it. These pin the span write's contract: closed span on
+# both the delete and the range check, one event, idempotent, touched on
+# every path, and the per-build overlap guard.
+
+_INTRO = (0.0, 7.75, [
+    {"time_beats": 0.0, "value": 0.2},
+    {"time_beats": 4.0, "value": 0.6, "curve_kind": "slow"},
+])
+_BREAK = (8.0, 16.0, [
+    {"time_beats": 8.0, "value": 0.1},
+    {"time_beats": 16.0, "value": 0.9, "curve_kind": "hold"},
+])
+
+
+def _span_state_events(conn):
+    return [
+        r["kind"] for r in conn.execute(
+            "SELECT kind FROM events "
+            "WHERE kind NOT IN ('request_created', 'request_closed') "
+            "ORDER BY seq"
+        ).fetchall()
+    ]
+
+
+def _timeline(conn, env_id):
+    return [
+        (r["time_beats"], r["value"], r["curve_kind"])
+        for r in Q.get_breakpoints(conn, env_id)
+    ]
+
+
+def _send_span_build(conn, spans, *, touched=None):
+    """A build.py-shaped converger: one track sending to one return, one
+    send_level envelope, each `(lo, hi, breakpoints)` in `spans` one
+    section's author. A rerun reuses the envelope by QUERY and never
+    re-calls `create_envelope`, whose own touch would otherwise mask a span
+    write that forgot to mark it. Returns (song_id, envelope_id); when
+    `touched` is a list, the session's touched-set is appended to it."""
+    with M.build_session(conn, song_name="spans") as bs:
+        sid = M.create_song(conn, name="spans")
+        tid = M.create_track(conn, song_id=sid, track_index=1, name="Organ")
+        rid = M.create_return(conn, song_id=sid, name="Plate", position=1)
+        existing = [
+            e for e in Q.get_envelopes_for_track(conn, tid)
+            if e["target_kind"] == "send_level"
+            and e["target_send_return_id"] == rid
+        ]
+        if existing:
+            env_id = existing[0]["id"]
+        else:
+            env_id = M.create_envelope(
+                conn, song_id=sid, target_kind="send_level",
+                target_track_id=tid, target_send_return_id=rid,
+            )
+        for lo, hi, bps in spans:
+            M.replace_breakpoints_in_span(
+                conn, envelope_id=env_id, start_beats=lo, end_beats=hi,
+                breakpoints=bps,
+            )
+        if touched is not None:
+            touched.append(set(bs.touched))
+    return sid, env_id
+
+
+@pytest.mark.parametrize("order", ["intro_first", "break_first"])
+def test_span_disjoint_spans_leave_both_in_time_order(conn, order):
+    spans = [_INTRO, _BREAK] if order == "intro_first" else [_BREAK, _INTRO]
+    sid, env_id = _send_span_build(conn, spans)
+    assert _timeline(conn, env_id) == [
+        (0.0, 0.2, "linear"), (4.0, 0.6, "slow"),
+        (8.0, 0.1, "linear"), (16.0, 0.9, "hold"),
+    ]
+    assert [e["id"] for e in Q.get_envelopes_for_song(conn, sid)] == [env_id]
+
+
+def test_span_rebuild_reproduces_timeline_and_emits_nothing(conn):
+    _, env_id = _send_span_build(conn, [_INTRO, _BREAK])
+    first = [(r["id"], r["time_beats"], r["value"], r["curve_kind"])
+             for r in Q.get_breakpoints(conn, env_id)]
+    before = _span_state_events(conn)
+
+    _, env_id2 = _send_span_build(conn, [_BREAK, _INTRO])
+    assert env_id2 == env_id
+    assert [(r["id"], r["time_beats"], r["value"], r["curve_kind"])
+            for r in Q.get_breakpoints(conn, env_id)] == first
+    assert _span_state_events(conn) == before, (
+        "an identical rebuild must converge with zero state-change events"
+    )
+
+
+def test_span_noop_still_marks_envelope_touched(conn):
+    """The no-op fast path must still mark the parent envelope, or the
+    rebuild's sweep deletes the timeline it just converged."""
+    _send_span_build(conn, [_INTRO])
+    touched: list[set[tuple[str, str]]] = []
+    sid, env_id = _send_span_build(conn, [_INTRO], touched=touched)
+    assert ("envelope", env_id) in touched[0]
+    assert [e["id"] for e in Q.get_envelopes_for_song(conn, sid)] == [env_id]
+    assert _timeline(conn, env_id) == [(0.0, 0.2, "linear"), (4.0, 0.6, "slow")]
+
+
+def test_span_dropped_envelope_is_still_swept(conn):
+    """The touch marks what the build wrote; an envelope the build stops
+    authoring is still tombstoned."""
+    sid, _ = _send_span_build(conn, [_INTRO])
+    _send_span_build(conn, [])
+    assert Q.get_envelopes_for_song(conn, sid) == []
+
+
+def test_span_edit_by_llm_protects_envelope_from_sweep(conn):
+    """A non-build span edit makes the envelope's latest actor non-build, so
+    a build that no longer authors it leaves the edit standing."""
+    sid, env_id = _send_span_build(conn, [_INTRO])
+    M.replace_breakpoints_in_span(
+        conn, envelope_id=env_id, start_beats=0.0, end_beats=7.75,
+        breakpoints=[{"time_beats": 2.0, "value": 0.5}], actor="llm",
+    )
+    _send_span_build(conn, [])
+    assert [e["id"] for e in Q.get_envelopes_for_song(conn, sid)] == [env_id]
+    assert _timeline(conn, env_id) == [(2.0, 0.5, "linear")]
+
+
+def test_span_leaves_breakpoints_outside_the_span(conn, song, track):
+    env = M.create_envelope(conn, song_id=song, target_kind="mixer_volume",
+                            target_track_id=track)
+    M.replace_breakpoints(conn, envelope_id=env, breakpoints=[
+        {"time_beats": t, "value": 0.5} for t in (0.0, 3.99, 4.0, 6.0, 8.0, 8.01)
+    ])
+    M.replace_breakpoints_in_span(
+        conn, envelope_id=env, start_beats=4.0, end_beats=8.0,
+        breakpoints=[{"time_beats": 5.0, "value": 0.9}],
+    )
+    assert _timeline(conn, env) == [
+        (0.0, 0.5, "linear"), (3.99, 0.5, "linear"),
+        (5.0, 0.9, "linear"), (8.01, 0.5, "linear"),
+    ]
+
+
+def test_span_is_closed_on_both_ends_so_boundary_breakpoints_converge(
+    conn, song, track,
+):
+    """A half-open delete paired with a closed range check would orphan the
+    breakpoint sitting exactly on either boundary and duplicate it on every
+    rebuild: section boundaries are exactly where this write is used."""
+    env = M.create_envelope(conn, song_id=song, target_kind="mixer_volume",
+                            target_track_id=track)
+    edge = [{"time_beats": 4.0, "value": 0.1}, {"time_beats": 8.0, "value": 0.2}]
+    M.replace_breakpoints_in_span(
+        conn, envelope_id=env, start_beats=4.0, end_beats=8.0, breakpoints=edge,
+    )
+    moved = [{"time_beats": 4.0, "value": 0.3}, {"time_beats": 8.0, "value": 0.4}]
+    M.replace_breakpoints_in_span(
+        conn, envelope_id=env, start_beats=4.0, end_beats=8.0, breakpoints=moved,
+    )
+    assert _timeline(conn, env) == [(4.0, 0.3, "linear"), (8.0, 0.4, "linear")]
+    # And the identical rewrite of a boundary-holding span is a no-op.
+    before = _span_state_events(conn)
+    M.replace_breakpoints_in_span(
+        conn, envelope_id=env, start_beats=4.0, end_beats=8.0, breakpoints=moved,
+    )
+    assert _span_state_events(conn) == before
+    assert _timeline(conn, env) == [(4.0, 0.3, "linear"), (8.0, 0.4, "linear")]
+
+
+@pytest.mark.parametrize("t", [3.99, 8.01])
+def test_span_breakpoint_outside_its_span_raises_naming_the_time(
+    conn, song, track, t,
+):
+    env = M.create_envelope(conn, song_id=song, target_kind="mixer_volume",
+                            target_track_id=track)
+    M.replace_breakpoints(conn, envelope_id=env,
+                          breakpoints=[{"time_beats": 6.0, "value": 0.5}])
+    before = _span_state_events(conn)
+    with pytest.raises(ValueError, match=rf"time_beats={t}\b.*outside"):
+        M.replace_breakpoints_in_span(
+            conn, envelope_id=env, start_beats=4.0, end_beats=8.0,
+            breakpoints=[{"time_beats": 5.0, "value": 0.1},
+                         {"time_beats": t, "value": 0.2}],
+        )
+    assert _timeline(conn, env) == [(6.0, 0.5, "linear")]
+    assert _span_state_events(conn) == before
+
+
+def test_span_rejects_an_inverted_span(conn, song, track):
+    env = M.create_envelope(conn, song_id=song, target_kind="mixer_volume",
+                            target_track_id=track)
+    with pytest.raises(ValueError, match="start_beats must be <= end_beats"):
+        M.replace_breakpoints_in_span(
+            conn, envelope_id=env, start_beats=8.0, end_beats=4.0,
+            breakpoints=[],
+        )
+
+
+def test_span_emits_one_event_with_span_payload(conn, song, track):
+    env = M.create_envelope(conn, song_id=song, target_kind="mixer_volume",
+                            target_track_id=track)
+    M.replace_breakpoints(conn, envelope_id=env, breakpoints=[
+        {"time_beats": 1.0, "value": 0.5}, {"time_beats": 5.0, "value": 0.5},
+        {"time_beats": 6.0, "value": 0.5},
+    ])
+    n_before = len(_events(conn))
+    new_ids = M.replace_breakpoints_in_span(
+        conn, envelope_id=env, start_beats=4.0, end_beats=8.0,
+        breakpoints=[{"time_beats": 4.5, "value": 0.1},
+                     {"time_beats": 7.0, "value": 0.2},
+                     {"time_beats": 8.0, "value": 0.3}],
+        reason="break swell",
+    )
+    rows = _events(conn)[n_before:]
+    assert [r["kind"] for r in rows] == [E.BREAKPOINTS_REPLACED_IN_SPAN]
+    assert rows[0]["actor"] == "system"
+    assert rows[0]["reason"] == "break swell"
+    assert json.loads(rows[0]["payload_json"]) == {
+        "envelope_id": env, "start_beats": 4.0, "end_beats": 8.0,
+        "prev_count": 2, "new_count": 3, "breakpoint_ids": new_ids,
+    }
+    assert [r["id"] for r in Q.get_breakpoints(conn, env)][1:] == new_ids
+
+
+@pytest.mark.parametrize("order", ["intro_first", "break_first"])
+def test_span_overlap_in_one_build_raises_naming_both_spans(conn, order):
+    """Silent last-writer-wins over the overlap is the defect; the guard must
+    fire whichever author the build visits first."""
+    intro = (0.0, 8.5, [{"time_beats": 0.0, "value": 0.2}])
+    brk = (8.0, 16.0, [{"time_beats": 12.0, "value": 0.9}])
+    spans = [intro, brk] if order == "intro_first" else [brk, intro]
+    with pytest.raises(ValueError, match="overlapping breakpoint spans") as ei:
+        _send_span_build(conn, spans)
+    msg = str(ei.value)
+    assert "[0.0, 8.5]" in msg and "[8.0, 16.0]" in msg
+    env_id = conn.execute("SELECT id FROM envelopes").fetchone()["id"]
+    assert env_id in msg
+
+
+@pytest.mark.parametrize("spans", [
+    [(0.0, 8.0, []), (8.0, 16.0, [])],     # adjacent: closed spans share 8.0
+    [(4.0, 8.0, []), (4.0, 8.0, [])],      # the same span twice in one build
+    [(0.0, 16.0, []), (4.0, 8.0, [])],     # containment
+], ids=["adjacent", "identical", "contained"])
+def test_span_overlap_edge_cases_raise(conn, spans):
+    with pytest.raises(ValueError, match="overlapping breakpoint spans"):
+        _send_span_build(conn, spans)
+
+
+def test_span_overlap_is_refused_before_any_delete(conn):
+    """The collision is caught before the second write deletes anything."""
+    _, env_id = _send_span_build(conn, [(0.0, 7.75, [
+        {"time_beats": 6.0, "value": 0.4},
+    ])])
+    with pytest.raises(ValueError, match="overlapping breakpoint spans"):
+        _send_span_build(conn, [
+            (8.0, 16.0, [{"time_beats": 10.0, "value": 0.7}]),
+            (6.0, 12.0, [{"time_beats": 11.0, "value": 0.1}]),
+        ])
+    assert _timeline(conn, env_id) == [
+        (6.0, 0.4, "linear"), (10.0, 0.7, "linear"),
+    ]
+
+
+def test_same_spans_in_separate_builds_do_not_collide(conn):
+    """The guard is per build: re-authoring the same sections in the next
+    build, with CHANGED content, is the normal rebuild, not a collision."""
+    _, env_id = _send_span_build(conn, [_INTRO, _BREAK])
+    lo, hi, _ = _BREAK
+    _send_span_build(conn, [_INTRO, (lo, hi, [{"time_beats": 12.0, "value": 0.3}])])
+    assert _timeline(conn, env_id) == [
+        (0.0, 0.2, "linear"), (4.0, 0.6, "slow"), (12.0, 0.3, "linear"),
+    ]
+
+
+def test_span_overlap_outside_a_build_session_is_not_guarded(conn, song, track):
+    """The mutator is stateless: outside a build there are no "two authors",
+    so successive writes of overlapping spans simply apply."""
+    env = M.create_envelope(conn, song_id=song, target_kind="mixer_volume",
+                            target_track_id=track)
+    M.replace_breakpoints_in_span(
+        conn, envelope_id=env, start_beats=0.0, end_beats=8.0,
+        breakpoints=[{"time_beats": 6.0, "value": 0.4}],
+    )
+    M.replace_breakpoints_in_span(
+        conn, envelope_id=env, start_beats=4.0, end_beats=12.0,
+        breakpoints=[{"time_beats": 10.0, "value": 0.7}],
+    )
+    assert _timeline(conn, env) == [(10.0, 0.7, "linear")]
+
+
+def test_replace_breakpoints_after_span_write_replaces_everything(
+    conn, song, track,
+):
+    env = M.create_envelope(conn, song_id=song, target_kind="mixer_volume",
+                            target_track_id=track)
+    M.replace_breakpoints_in_span(
+        conn, envelope_id=env, start_beats=0.0, end_beats=7.75,
+        breakpoints=_INTRO[2],
+    )
+    M.replace_breakpoints_in_span(
+        conn, envelope_id=env, start_beats=8.0, end_beats=16.0,
+        breakpoints=_BREAK[2],
+    )
+    M.replace_breakpoints(conn, envelope_id=env,
+                          breakpoints=[{"time_beats": 2.0, "value": 0.5}])
+    assert _timeline(conn, env) == [(2.0, 0.5, "linear")]

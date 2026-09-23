@@ -140,6 +140,17 @@ def _record_touch_if_session(kind: str, id_: str) -> None:
         bs.record_touch(kind, id_)
 
 
+def _record_span_if_session(envelope_id: str, lo: float, hi: float) -> None:
+    """If running inside `build_session`, claim the closed span `[lo, hi]` of
+    `envelope_id` for this build; raises ValueError when it overlaps a span
+    already claimed for that envelope in the same build. A no-op outside a
+    build session — the collision is only meaningful as "two authors, one
+    build", and a rebuild writing the same spans again is a fresh session."""
+    bs = _current_build_session.get()
+    if bs is not None:
+        bs.record_span(envelope_id, lo, hi)
+
+
 def _touches(kind: str, id_kwarg: str) -> Callable[[_F], _F]:
     """Register the build-session touch for the row this mutator writes, on
     EVERY return path — including an idempotent no-op fast path.
@@ -300,6 +311,7 @@ __all__ = [
     "_atomic",
     "_current_build_session",
     "_emit",
+    "_record_span_if_session",
     "_record_touch_if_session",
     "_require_bar_floor",
     "_resolve_actor_and_request",

@@ -20,6 +20,7 @@ from ._core import (
     MutatorResult,
     _atomic,
     _emit,
+    _record_span_if_session,
     _record_touch_if_session,
     _resolve_actor_and_request,
     _touch_song,
@@ -1615,6 +1616,123 @@ def replace_breakpoints(
         )
         if song_id:
             _touch_song(conn, song_id)
+    return new_ids
+
+
+@_touches("envelope", "envelope_id")
+@_atomic
+def replace_breakpoints_in_span(
+    conn: sqlite3.Connection,
+    *,
+    envelope_id: str,
+    start_beats: float,
+    end_beats: float,
+    breakpoints: Sequence[dict[str, Any]],
+    actor: str = "system",
+    request_id: str | None = None,
+    reason: str | None = None,
+) -> list[str]:
+    """Atomic: replace only the breakpoints of `envelope_id` whose
+    `time_beats` lies in the CLOSED span `[start_beats, end_beats]`; every
+    breakpoint outside the span is left untouched. Returns the new
+    breakpoint ids in insertion order. Single event emitted
+    (`breakpoints_replaced_in_span`).
+
+    This is the section-scoped write: an envelope is one timeline per Live
+    automation lane, and several sections author disjoint spans of it.
+    `replace_breakpoints` stays the call for an envelope authored as one
+    whole gesture.
+
+    Each breakpoint dict has the `replace_breakpoints` shape and must lie
+    inside the span — one outside raises naming its time, so a section's
+    author cannot reach into a neighbour's section. The span is closed on
+    both ends for the delete AND the range check: a half-open delete would
+    orphan a breakpoint sitting exactly on `end_beats` on every rebuild.
+
+    Inside `build_session`, the span is claimed for this build before any
+    read or write, and a span overlapping one already written to the same
+    envelope in the same build raises (`BuildSession.record_span`).
+
+    Idempotent: when the existing in-span breakpoints already match the
+    incoming set by content (ignoring ids), it is a no-op, emits no event,
+    and returns the existing in-span ids. The parent envelope is marked
+    TOUCHED on every path, the no-op one included (``@_touches``), or the
+    next build sweeps the envelope it was converging.
+    """
+    start = float(start_beats)
+    end = float(end_beats)
+    if not start <= end:
+        raise ValueError(
+            f"invalid breakpoint span [{start_beats}, {end_beats}]: "
+            "start_beats must be <= end_beats"
+        )
+    incoming_sig: list[tuple[float, float, str]] = []
+    for bp in breakpoints:
+        t = float(bp["time_beats"])
+        if not start <= t <= end:
+            raise ValueError(
+                f"breakpoint at time_beats={bp['time_beats']} lies outside "
+                f"its span [{start}, {end}] on envelope {envelope_id}; a "
+                "span write may only place breakpoints inside its own span"
+            )
+        curve = bp.get("curve_kind", "linear")
+        if curve not in BREAKPOINT_CURVE_KINDS:
+            raise ValueError(
+                f"invalid curve_kind {curve!r}; "
+                f"expected one of {sorted(BREAKPOINT_CURVE_KINDS)}"
+            )
+        incoming_sig.append((t, float(bp["value"]), curve))
+    # Claim the span before the idempotency check: an overlap is a collision
+    # whether or not either write happens to change anything.
+    _record_span_if_session(envelope_id, start, end)
+    actor, request_id = _resolve_actor_and_request(actor, request_id)
+    existing_rows = conn.execute(
+        """SELECT id, time_beats, value, curve_kind
+           FROM automation_breakpoints
+           WHERE envelope_id = ? AND time_beats >= ? AND time_beats <= ?
+           ORDER BY time_beats""",
+        (envelope_id, start, end),
+    ).fetchall()
+    existing_sig = [
+        (r["time_beats"], r["value"], r["curve_kind"]) for r in existing_rows
+    ]
+    if sorted(existing_sig) == sorted(incoming_sig):
+        return [r["id"] for r in existing_rows]
+    conn.execute(
+        """DELETE FROM automation_breakpoints
+           WHERE envelope_id = ? AND time_beats >= ? AND time_beats <= ?""",
+        (envelope_id, start, end),
+    )
+    new_ids: list[str] = []
+    for t, value, curve in incoming_sig:
+        bp_id = _uuid()
+        conn.execute(
+            """INSERT INTO automation_breakpoints
+                   (id, envelope_id, time_beats, value, curve_kind)
+               VALUES (?, ?, ?, ?, ?)""",
+            (bp_id, envelope_id, t, value, curve),
+        )
+        new_ids.append(bp_id)
+    song_id, clip_id = _resolve_envelope_song(conn, envelope_id)
+    _emit(
+        conn,
+        E.BREAKPOINTS_REPLACED_IN_SPAN,
+        {
+            "envelope_id": envelope_id,
+            "start_beats": start,
+            "end_beats": end,
+            "prev_count": len(existing_rows),
+            "new_count": len(new_ids),
+            "breakpoint_ids": new_ids,
+        },
+        song_id=song_id,
+        clip_id=clip_id,
+        actor=actor,
+        request_id=request_id,
+        reason=reason,
+    )
+    if song_id:
+        _touch_song(conn, song_id)
     return new_ids
 
 

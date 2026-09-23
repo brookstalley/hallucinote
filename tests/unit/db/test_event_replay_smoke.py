@@ -65,6 +65,9 @@ NOT_YET_FOLDED: dict[str, str] = {
     E.REQUEST_CLOSED: "payload gap: see request_created",
     E.SONG_CONTENT_RESET: "payload gap: per-table delete counts only; folding "
                           "the wipe means re-executing the scoped deletes",
+    E.BREAKPOINTS_REPLACED_IN_SPAN: "payload gap: span + counts + new ids only; "
+                                    "the span delete would fold, but the inserted "
+                                    "breakpoints' time/value/curve are not logged",
     # --- audit-only by design (nothing to fold) ---
     E.MARKDOWN_REF_RECORDED: "audit-only: markdown_refs is a projection "
                              "rebuilt from disk, never from events",
@@ -94,7 +97,6 @@ NOT_YET_FOLDED: dict[str, str] = {
     E.BREAKPOINT_ADDED: "outside slice",
     E.BREAKPOINT_REMOVED: "outside slice",
     E.BREAKPOINTS_REPLACED: "outside slice",
-    E.BREAKPOINTS_REPLACED_IN_SPAN: "unemitted: registered ahead of its mutator (#243)",
     E.ABLETON_SESSION_CREATED: "outside slice (sync projection)",
     E.ABLETON_LINK_SET: "outside slice (sync projection)",
     E.ABLETON_LINK_REMOVED: "outside slice (sync projection)",
@@ -454,7 +456,7 @@ def test_every_event_kind_is_classified():
 # Kinds registered in events.py before any mutator emits them. Their
 # classification above was made without a payload to look at, so it must be
 # re-made when an emitter lands — the test below forces that moment.
-UNEMITTED: frozenset[str] = frozenset({"BREAKPOINTS_REPLACED_IN_SPAN"})
+UNEMITTED: frozenset[str] = frozenset()
 
 
 def test_an_unemitted_kind_is_reclassified_once_something_emits_it():

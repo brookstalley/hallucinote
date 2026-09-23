@@ -1,4 +1,5 @@
-"""Audio-capture take retention — the rolling window over ``captures/``.
+"""Evidence retention — the rolling window over ``captures/``, and the
+reachability sweep over ``analysis/``.
 
 A **take** is one render's output directory, ``songs/<slug>/captures/<utc-ts>/``:
 N+R+1 WAVs plus ``manifest.json``. At 48 kHz / stereo / 32-bit float a take costs
@@ -9,25 +10,38 @@ renders accumulate. This module is the rolling window that bounds them.
 render writes them, ``ableton_analysis`` reads them once and emits a
 self-contained MixReport to ``songs/<slug>/analysis/<ts>.json``. Baseline
 comparison resolves against those JSONs (``audio.compare.resolve_baseline`` keys
-on ``db_seq``) and never re-opens a WAV. The MixReport trail IS the audit log of
-mix evolution and is never swept — only the raw audio is, and only after the
-window has moved past it. What a sweep costs is the ability to re-analyze that
-specific take with different parameters; the durable measurement survives.
+on ``db_seq``) and never re-opens a WAV. What a take sweep costs is the ability
+to re-analyze that specific take with different parameters; the durable
+measurement survives.
+
+**Which reports are never swept.** The MixReports are durable, but not all of
+them are load-bearing: a report is referenced by a decision that CITES it (it
+lives in ``measurements/``), by a later report that names it as its
+``compare_to`` baseline, or by ``resolve_baseline`` as the newest report for its
+``db_seq``. :func:`plan_report_sweep` gives every run under ``analysis/`` one of
+four dispositions — **cited**, **reachable**, **pinned**, **working** — and only
+a *working* run is ever removed. Reachability, not recency, computes the
+keep-set, because reports are cross-referenced: a recency window would delete
+the baseline a delta report's provenance points at. ``measurements/`` is never
+a sweep target at all. The written rule is ``docs/song-authoring-conventions.md``
+→ *Filesystem layout*.
 
 **Plan then execute**, mirroring the sync layer's discipline: :func:`plan_sweep`
-resolves and classifies EVERY take while writing nothing, and
-:func:`execute_sweep` removes what the plan named. A caller can therefore show
-the user exactly what would go (``--dry-run``) with no risk of a half-applied
-sweep, and a mid-run failure can't leave classification and deletion disagreeing.
+(and :func:`plan_report_sweep`) resolves and classifies EVERY take or run while
+writing nothing, and :func:`execute_sweep` removes what the plan named. A caller
+can therefore show the user exactly what would go (``--dry-run``) with no risk of
+a half-applied sweep, and a mid-run failure can't leave classification and
+deletion disagreeing.
 
-**Two things are never swept.** A take carrying :data:`PIN_FILENAME` is pinned by
+**Two kinds of take are never swept.** A take carrying :data:`PIN_FILENAME` is pinned by
 the operator and outlives the window entirely (it also does NOT consume a keep
 slot — pinning a reference take must not silently evict a working one). A take
 whose ``status.json`` still reads ``state="running"`` is mid-render and is left
-alone. Everything outside ``captures/`` is out of reach by construction: a sweep
-is always scoped to one captures root and only ever removes its immediate
-subdirectories, so a song's durable files (``captured_session.json``,
-``build.py``, ``analysis/``) can never be a target.
+alone. Everything outside ``captures/`` is out of reach of a take sweep by
+construction: it is always scoped to one captures root and only ever removes its
+immediate subdirectories, so a song's durable files (``captured_session.json``,
+``build.py``, ``analysis/``, ``measurements/``) can never be its target. A report
+sweep is scoped the same way, to one ``analysis/`` directory's immediate files.
 """
 from __future__ import annotations
 
@@ -291,10 +305,11 @@ def plan_sweep(
     )
 
 
-def execute_sweep(plan: SweepPlan) -> SweepResult:
-    """Remove every take the plan named. Per-take failures are collected.
+def execute_sweep(plan: SweepPlan | ReportSweepPlan) -> SweepResult:
+    """Remove every take or run the plan named. Per-item failures are collected.
 
-    A directory that can't be removed (permissions, an open file handle, a
+    A take is a directory and a report run is a file; each is removed as what it
+    is. An item that can't be removed (permissions, an open file handle, a
     vanished path) records its error and the sweep continues — one stuck take
     must not strand the rest of the reclaimable space. The caller decides
     whether a non-empty ``failures`` is worth surfacing.
@@ -304,7 +319,10 @@ def execute_sweep(plan: SweepPlan) -> SweepResult:
     failures: list[tuple[Path, str]] = []
     for take in plan.sweep:
         try:
-            shutil.rmtree(take.path)
+            if isinstance(take, ReportRun):
+                take.path.unlink()
+            else:
+                shutil.rmtree(take.path)
         except OSError as exc:
             failures.append((take.path, str(exc)))
             continue
@@ -315,6 +333,456 @@ def execute_sweep(plan: SweepPlan) -> SweepResult:
         freed_bytes=freed,
         failures=tuple(failures),
     )
+
+
+# --------------------------------------------------------------------------
+# Report retention — the reachability sweep over ``analysis/``.
+# --------------------------------------------------------------------------
+
+# The song-relative directories the evidence rule speaks about. ``analysis/`` is
+# the log of every mix-review run; ``measurements/`` holds the runs a decision
+# cites; ``decisions/`` is where a citation is written.
+ANALYSIS_DIRNAME = "analysis"
+MEASUREMENTS_DIRNAME = "measurements"
+DECISIONS_DIRNAME = "decisions"
+
+# The four dispositions of ``docs/song-authoring-conventions.md``'s retention
+# rule. Only WORKING is ever swept.
+CITED = "cited"
+REACHABLE = "reachable"
+PINNED = "pinned"
+WORKING = "working"
+
+# How many unprotected (working) runs survive a report sweep by default — the
+# same window as captures, so the two retention surfaces share one default.
+# Every protected run survives on top of it and does not consume a slot.
+DEFAULT_REPORT_KEEP = DEFAULT_KEEP
+
+
+def report_pin_path(run: Path) -> Path:
+    """The pin marker for one report run: ``<name>.json.pinned`` beside it.
+
+    A take is a directory and carries :data:`PIN_FILENAME` inside it; a report
+    is a file, so its marker is a sidecar with the same suffix. The sidecar does
+    not end in ``.json``, so neither this sweep nor
+    ``audio.compare.resolve_baseline`` ever mistakes it for a report.
+    """
+    return run.with_name(run.name + PIN_FILENAME)
+
+
+@dataclass(frozen=True)
+class ReportRun:
+    """One MixReport file under ``analysis/``, with its disposition."""
+
+    path: Path
+    size_bytes: int
+    # The report's ``db_seq`` when it is an int — the only values
+    # ``resolve_baseline`` keys on. None for pre-tagging or malformed values.
+    db_seq: int | None
+    # Every ``compare_to.baseline.ref`` the report carries, verbatim.
+    baseline_refs: tuple[str, ...]
+    disposition: str
+    # Why it has that disposition, in words an operator can act on.
+    reason: str
+
+
+@dataclass(frozen=True)
+class ReportSweepPlan:
+    """What a report sweep WOULD do. Produced without writing anything."""
+
+    analysis_dir: Path
+    keep: int
+    # Survivors in filename (chronological) order, newest first.
+    kept: tuple[ReportRun, ...]
+    # Working runs this sweep would remove, newest first.
+    sweep: tuple[ReportRun, ...]
+
+    @property
+    def reclaimable_bytes(self) -> int:
+        return sum(r.size_bytes for r in self.sweep)
+
+
+class SweepRefused(ValueError):
+    """A report sweep that cannot prove every run it would remove is working.
+
+    Raised rather than degrading to a partial sweep: deleting evidence on a
+    best-effort basis is the failure the retention rule exists to prevent. The
+    message names every run that caused the refusal.
+    """
+
+
+def baseline_refs_of(report: object) -> tuple[str, ...]:
+    """Every ``compare_to.baseline.ref`` a parsed MixReport carries.
+
+    Tolerant of shape: a report with no ``compare_to``, a null one, or a
+    baseline without a string ``ref`` names no baseline.
+    """
+    if not isinstance(report, dict):
+        return ()
+    compare_to = report.get("compare_to")
+    if not isinstance(compare_to, dict):
+        return ()
+    baseline = compare_to.get("baseline")
+    if not isinstance(baseline, dict):
+        return ()
+    ref = baseline.get("ref")
+    return (ref,) if isinstance(ref, str) and ref else ()
+
+
+def ref_basename(ref: str) -> str:
+    """The file a ``baseline.ref`` names, as a basename.
+
+    Refs are written by ``paths.portable_path`` — song-relative POSIX
+    (``analysis/<ts>.json``) when the baseline sat under the song, ``~``-collapsed
+    or absolute otherwise. Matching on the basename alone is the CONSERVATIVE
+    reading: a ref that happens to share a name with a local run protects that
+    run too, and over-protecting only ever keeps a file.
+    """
+    return ref.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+
+
+def _db_seq(report: dict) -> int | None:
+    # The same key test as ``audio.compare.resolve_baseline`` — an int that is
+    # not a bool. The two MUST agree: if this sweep keyed on a value the
+    # resolver ignores (or vice versa), "the newest run for this db_seq" would
+    # name a different file from the one the resolver selects, and the sweep
+    # could remove the resolver's pick. ``test_takes`` pins the agreement.
+    seq = report.get("db_seq")
+    if isinstance(seq, int) and not isinstance(seq, bool):
+        return seq
+    return None
+
+
+def _report_files(directory: Path) -> list[Path]:
+    """The report files in ``directory``, oldest first by name.
+
+    ``status.json`` is the analyze handler's heartbeat, not a report
+    (``compare.resolve_baseline`` excludes it by name too). Filenames are
+    ISO-8601 UTC, so name order is chronological — and it is the order
+    ``resolve_baseline`` scans in, which is what makes "latest wins" agree.
+    """
+    if not directory.is_dir():
+        return []
+    return sorted(
+        p for p in directory.glob("*.json")
+        if p.is_file() and p.name != STATUS_FILENAME
+    )
+
+
+def plan_report_sweep(
+    analysis_dir: Path | str,
+    *,
+    keep: int,
+    cited: dict[str, str],
+    reachable: dict[str, str] | None = None,
+    force: bool = False,
+) -> ReportSweepPlan:
+    """Classify every run under ``analysis_dir`` and name the ones to sweep.
+
+    Writes nothing. Dispositions, in precedence order:
+
+    - **cited** — the run's basename is a key of ``cited`` (value: where it is
+      cited). A cited run belongs in ``measurements/``; the reason says whether
+      a copy is already there.
+    - **pinned** — :func:`report_pin_path` exists beside it.
+    - **reachable** — the newest run for its ``db_seq`` (the one
+      ``resolve_baseline`` would select); a basename in ``reachable`` (the
+      caller's external references, e.g. the baselines of ``measurements/``
+      runs); or the ``compare_to`` baseline of any run this plan keeps. The last
+      is a closure: a working run kept by the window protects its baseline too,
+      so no kept delta report is left pointing at a deleted file.
+    - **working** — everything else. The newest ``keep`` of them survive; the
+      rest are swept. Protected runs do not consume a keep slot.
+
+    Refuses (:class:`SweepRefused`) rather than guess when it cannot see every
+    reference: a ``*.json`` that does not parse might name a baseline, so its
+    presence stops the sweep and names it. An analysis in flight (the heartbeat
+    reads ``running``) is about to resolve a baseline from this directory, so it
+    stops the sweep too unless ``force`` — the operator clearing a heartbeat a
+    crashed analysis left behind.
+
+    Raises ``ValueError`` for a negative ``keep``.
+    """
+    if keep < 0:
+        raise ValueError(f"keep must be >= 0, got {keep}")
+    root = Path(analysis_dir)
+    external = dict(reachable or {})
+
+    # The analyze handler writes the same heartbeat shape a render writes into
+    # a take, so the take guard reads it.
+    if _is_in_flight(root) and not force:
+        raise SweepRefused(
+            f"an analysis is in flight in {root} ({STATUS_FILENAME} reads "
+            "state=running) — it may be resolving a baseline from this "
+            "directory. Re-run when it finishes, or pass force if the "
+            "heartbeat is stale."
+        )
+
+    files = _report_files(root)
+    parsed: dict[str, dict] = {}
+    unreadable: list[str] = []
+    for path in files:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            unreadable.append(path.name)
+            continue
+        parsed[path.name] = data if isinstance(data, dict) else {}
+    if unreadable:
+        raise SweepRefused(
+            f"cannot read {', '.join(unreadable)} in {root} — an unreadable "
+            "report may name a baseline this sweep would otherwise remove. "
+            "Repair or move it, then re-run."
+        )
+
+    names = [p.name for p in files]
+    by_name = {p.name: p for p in files}
+    status: dict[str, tuple[str, str]] = {}
+
+    newest_for_seq: dict[int, str] = {}
+    for name in names:  # oldest first, so the last write per seq is the newest
+        seq = _db_seq(parsed[name])
+        if seq is not None:
+            newest_for_seq[seq] = name
+
+    for name in names:
+        if name in cited:
+            promoted = (root.parent / MEASUREMENTS_DIRNAME / name).is_file()
+            status[name] = (
+                CITED,
+                f"cited by {cited[name]}; "
+                + (
+                    f"its copy in {MEASUREMENTS_DIRNAME}/ is the durable one"
+                    if promoted
+                    else f"copy it into {MEASUREMENTS_DIRNAME}/"
+                ),
+            )
+        elif report_pin_path(by_name[name]).exists():
+            status[name] = (PINNED, "operator pin")
+        elif name in external:
+            status[name] = (REACHABLE, external[name])
+    for seq, name in newest_for_seq.items():
+        status.setdefault(
+            name,
+            (REACHABLE, f"newest run for db_seq {seq} (the one compare_to={seq} resolves)"),
+        )
+
+    def close_over_baselines() -> None:
+        # Every kept run's baseline is kept, transitively.
+        frontier = list(status)
+        while frontier:
+            holder = frontier.pop()
+            for ref in baseline_refs_of(parsed[holder]):
+                target = ref_basename(ref)
+                if target in by_name and target not in status:
+                    status[target] = (REACHABLE, f"compare_to baseline of {holder}")
+                    frontier.append(target)
+
+    # Protected runs' baselines first, so a reachable run is never mistaken
+    # for a working one and never spends a keep slot.
+    close_over_baselines()
+    budget = keep
+    for name in reversed(names):  # newest first
+        if name in status:
+            continue
+        if budget > 0:
+            budget -= 1
+            status[name] = (WORKING, "within the keep window")
+    # Then the window's survivors' baselines.
+    close_over_baselines()
+
+    kept: list[ReportRun] = []
+    sweep: list[ReportRun] = []
+    for name in reversed(names):
+        path = by_name[name]
+        disposition, reason = status.get(
+            name, (WORKING, "not cited, pinned or reachable, and outside the keep window"),
+        )
+        run = ReportRun(
+            path=path,
+            size_bytes=path.stat().st_size,
+            db_seq=_db_seq(parsed[name]),
+            baseline_refs=baseline_refs_of(parsed[name]),
+            disposition=disposition,
+            reason=reason,
+        )
+        (kept if name in status else sweep).append(run)
+
+    return ReportSweepPlan(
+        analysis_dir=root, keep=keep, kept=tuple(kept), sweep=tuple(sweep),
+    )
+
+
+def citing_files(
+    song_dir: Path | str, extra_roots: tuple[Path | str, ...] | list[Path | str] = (),
+) -> list[Path]:
+    """The documents a citation can be written in: the song's
+    ``decisions/*.md``, plus ``extra_roots``.
+
+    The default is decisions only — the convention is that a decision cites the
+    run it acted on. ``extra_roots`` widens the surface for a caller that knows
+    of another published document quoting a song's figures; each entry is a
+    Markdown file, or a directory whose ``*.md`` files are read.
+    """
+    song = Path(song_dir)
+    files = sorted((song / DECISIONS_DIRNAME).glob("*.md"))
+    for root in extra_roots:
+        path = Path(root)
+        files.extend(sorted(path.glob("*.md")) if path.is_dir() else [path])
+    return files
+
+
+def find_citations(
+    names: set[str] | list[str] | tuple[str, ...],
+    documents: list[Path],
+    *,
+    relative_to: Path | None = None,
+) -> dict[str, str]:
+    """Which of ``names`` (basenames) appear in which of ``documents``.
+
+    A citation is the file's basename written in the document's text — the
+    grep the convention describes, mechanized. Returns ``{name: "doc, doc"}``
+    for every cited name, the documents shown relative to ``relative_to`` when
+    they sit under it. Raises ``OSError`` when a document cannot be read: an
+    unread decision is an unseen citation, and a sweep must not guess past it.
+    """
+    wanted = set(names)
+    cites: dict[str, list[str]] = {}
+    for doc in documents:
+        text = doc.read_text(encoding="utf-8")
+        shown = str(doc)
+        if relative_to is not None:
+            try:
+                shown = doc.relative_to(relative_to).as_posix()
+            except ValueError:
+                pass
+        for name in wanted:
+            if name in text:
+                cites.setdefault(name, []).append(shown)
+    return {name: ", ".join(docs) for name, docs in cites.items()}
+
+
+def measurement_baselines(song_dir: Path | str) -> dict[str, str]:
+    """Basenames that ``measurements/`` runs name as their ``compare_to``
+    baseline, each mapped to the run that names it.
+
+    A cited run is permanent, so its baseline is reachable for as long as it
+    exists — whether or not anything under ``analysis/`` still names it. Raises
+    :class:`SweepRefused` for a ``*.json`` there that does not parse, for the
+    same reason :func:`plan_report_sweep` does.
+    """
+    out: dict[str, str] = {}
+    unreadable: list[str] = []
+    for path in _report_files(Path(song_dir) / MEASUREMENTS_DIRNAME):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            unreadable.append(path.name)
+            continue
+        for ref in baseline_refs_of(data):
+            out.setdefault(
+                ref_basename(ref),
+                f"compare_to baseline of {MEASUREMENTS_DIRNAME}/{path.name}",
+            )
+    if unreadable:
+        raise SweepRefused(
+            f"cannot read {', '.join(unreadable)} in {MEASUREMENTS_DIRNAME}/ — "
+            "an unreadable measurement may name a baseline this sweep would "
+            "otherwise remove"
+        )
+    return out
+
+
+def plan_song_report_sweep(
+    song_dir: Path | str,
+    *,
+    keep: int,
+    force: bool = False,
+    citing_roots: tuple[Path | str, ...] | list[Path | str] = (),
+) -> ReportSweepPlan:
+    """:func:`plan_report_sweep` for one song, with its references resolved.
+
+    Citations come from :func:`citing_files` (``decisions/*.md`` plus
+    ``citing_roots``); external reachability from :func:`measurement_baselines`.
+    """
+    song = Path(song_dir)
+    analysis = song / ANALYSIS_DIRNAME
+    names = {p.name for p in _report_files(analysis)}
+    cited = find_citations(names, citing_files(song, citing_roots), relative_to=song)
+    return plan_report_sweep(
+        analysis,
+        keep=keep,
+        cited=cited,
+        reachable=measurement_baselines(song),
+        force=force,
+    )
+
+
+@dataclass(frozen=True)
+class Unaccounted:
+    """An evidence file nothing accounts for."""
+
+    path: Path
+    why: str
+
+
+def _evidence_files(directory: Path) -> list[Path]:
+    """Every evidence file under ``directory`` — heartbeats and pin markers
+    are bookkeeping, not evidence."""
+    if not directory.is_dir():
+        return []
+    return sorted(
+        p for p in directory.rglob("*")
+        if p.is_file()
+        and p.name != STATUS_FILENAME
+        and not p.name.endswith(PIN_FILENAME)
+    )
+
+
+def unaccounted_evidence(
+    song_dir: Path | str,
+    *,
+    citing_roots: tuple[Path | str, ...] | list[Path | str] = (),
+) -> list[Unaccounted]:
+    """Evidence files the retention rule cannot account for.
+
+    - A file under ``measurements/`` is accounted for when its basename is
+      cited (:func:`citing_files` — ``decisions/*.md`` plus ``citing_roots``).
+    - A file under ``analysis/`` is accounted for when it is cited, or when a
+      report under ``analysis/`` or ``measurements/`` names it as its
+      ``compare_to`` baseline.
+
+    The rule is deliberately stricter than the sweep's keep-set: pins and the
+    newest-per-``db_seq`` rule keep a working run on disk, but they do not make
+    it something a published tree should carry. Reads files by path only.
+    """
+    song = Path(song_dir)
+    measurements = _evidence_files(song / MEASUREMENTS_DIRNAME)
+    analysis = _evidence_files(song / ANALYSIS_DIRNAME)
+    names = {p.name for p in (*measurements, *analysis)}
+    cited = find_citations(names, citing_files(song, citing_roots))
+
+    baselines: set[str] = set()
+    for path in (*measurements, *analysis):
+        if path.suffix != ".json":
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue  # its own accounting is checked below; it names nothing
+        baselines.update(ref_basename(r) for r in baseline_refs_of(data))
+
+    out: list[Unaccounted] = []
+    for path in measurements:
+        if path.name not in cited:
+            out.append(Unaccounted(path, "no citing document names it"))
+    for path in analysis:
+        if path.name not in cited and path.name not in baselines:
+            out.append(Unaccounted(
+                path,
+                "not cited, and no retained report names it as a compare_to baseline",
+            ))
+    return out
 
 
 def format_bytes(n: int) -> str:
@@ -329,21 +797,42 @@ def format_bytes(n: int) -> str:
 
 
 __all__ = [
+    "ANALYSIS_DIRNAME",
+    "CITED",
+    "DECISIONS_DIRNAME",
     "DEFAULT_KEEP",
+    "DEFAULT_REPORT_KEEP",
     "ENV_KEEP",
     "ENV_SWEEP",
     "MANIFEST_FILENAME",
+    "MEASUREMENTS_DIRNAME",
+    "PINNED",
     "PIN_FILENAME",
+    "REACHABLE",
     "STATUS_FILENAME",
+    "WORKING",
+    "ReportRun",
+    "ReportSweepPlan",
     "SweepPlan",
+    "SweepRefused",
     "SweepResult",
     "Take",
+    "Unaccounted",
+    "baseline_refs_of",
     "captures_root_for_slug",
+    "citing_files",
     "execute_sweep",
+    "find_citations",
     "format_bytes",
     "keep_from_env",
     "list_takes",
+    "measurement_baselines",
+    "plan_report_sweep",
+    "plan_song_report_sweep",
     "plan_sweep",
     "recency_key",
+    "ref_basename",
+    "report_pin_path",
     "sweep_enabled",
+    "unaccounted_evidence",
 ]

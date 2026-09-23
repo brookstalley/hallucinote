@@ -404,3 +404,394 @@ def test_format_bytes_scales_units():
     assert T.format_bytes(2048) == "2.0 KB"
     assert T.format_bytes(5 * 1024**2) == "5.0 MB"
     assert T.format_bytes(3 * 1024**3) == "3.0 GB"
+
+
+# --- report retention: the reachability sweep over analysis/ ---------------
+
+
+def _report(
+    directory: Path,
+    name: str,
+    *,
+    db_seq: object = None,
+    baseline: str | None = None,
+    body: str | None = None,
+) -> Path:
+    """Write a MixReport-shaped JSON. ``baseline`` is a basename in the same
+    song's analysis/ dir, recorded song-relative the way `portable_path` does."""
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / name
+    if body is not None:
+        path.write_text(body, encoding="utf-8")
+        return path
+    payload: dict = {"schema_version": "1", "song_slug": "demo", "db_seq": db_seq}
+    if baseline is not None:
+        payload["compare_to"] = {"baseline": {"ref": f"analysis/{baseline}"}}
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return path
+
+
+def _names(runs) -> list[str]:
+    return [r.path.name for r in runs]
+
+
+def _disposition(plan, name):
+    return next(r for r in (*plan.kept, *plan.sweep) if r.path.name == name)
+
+
+def test_a_compare_to_baseline_is_never_swept(tmp_path):
+    """THE regression: a sweep that deletes a baseline leaves a delta report
+    pointing at a path that no longer exists. A is not the newest run for its
+    db_seq (C is), so nothing but B's compare_to protects it."""
+    analysis = tmp_path / "analysis"
+    _report(analysis, "20260101T000000Z.json", db_seq=1)  # A
+    _report(analysis, "20260102T000000Z.json", db_seq=1)  # C — newest for seq 1
+    _report(analysis, "20260103T000000Z.json", db_seq=2,
+            baseline="20260101T000000Z.json")  # B
+
+    plan = T.plan_report_sweep(analysis, keep=0, cited={})
+    T.execute_sweep(plan)
+
+    assert plan.sweep == ()
+    a = _disposition(plan, "20260101T000000Z.json")
+    assert (a.disposition, a.reason) == (
+        T.REACHABLE, "compare_to baseline of 20260103T000000Z.json",
+    )
+    ref = json.loads((analysis / "20260103T000000Z.json").read_text())[
+        "compare_to"]["baseline"]["ref"]
+    assert (tmp_path / ref).is_file()
+
+
+def test_the_newest_run_per_db_seq_is_never_swept(tmp_path):
+    analysis = tmp_path / "analysis"
+    for i in range(3):
+        _report(analysis, f"2026010{i}T000000Z.json", db_seq=5)
+
+    plan = T.plan_report_sweep(analysis, keep=0, cited={})
+
+    assert _names(plan.kept) == ["20260102T000000Z.json"]
+    assert _disposition(plan, "20260102T000000Z.json").disposition == T.REACHABLE
+    assert _names(plan.sweep) == ["20260101T000000Z.json", "20260100T000000Z.json"]
+
+
+def test_newest_per_db_seq_agrees_with_resolve_baseline(tmp_path):
+    """The sweep keeps "the newest run for a db_seq" so that `compare_to=<seq>`
+    still resolves. It must name the SAME file `resolve_baseline` selects —
+    including skipping the values the resolver does not key on (a bool, a
+    string) — or the sweep could remove the resolver's pick."""
+    from hallucinote.audio.compare import resolve_baseline
+
+    analysis = tmp_path / "analysis"
+    _report(analysis, "20260101T000000Z.json", db_seq=7)
+    _report(analysis, "20260102T000000Z.json", db_seq=7)
+    _report(analysis, "20260103T000000Z.json", db_seq=True)
+    _report(analysis, "20260104T000000Z.json", db_seq="7")
+    (analysis / "status.json").write_text(json.dumps({"state": "done"}))
+
+    plan = T.plan_report_sweep(analysis, keep=0, cited={})
+
+    assert resolve_baseline(analysis, 7).name in _names(plan.kept)
+    assert _names(plan.kept) == ["20260102T000000Z.json"]
+    assert "status.json" not in _names((*plan.kept, *plan.sweep))
+
+
+def test_a_pinned_run_is_never_swept_and_does_not_consume_a_keep_slot(tmp_path):
+    analysis = tmp_path / "analysis"
+    for i in range(3):
+        _report(analysis, f"2026010{i}T000000Z.json")
+    T.report_pin_path(analysis / "20260102T000000Z.json").write_text("")
+
+    plan = T.plan_report_sweep(analysis, keep=1, cited={})
+
+    assert _names(plan.kept) == ["20260102T000000Z.json", "20260101T000000Z.json"]
+    assert _disposition(plan, "20260102T000000Z.json").disposition == T.PINNED
+    assert _names(plan.sweep) == ["20260100T000000Z.json"]
+
+
+def test_the_pin_marker_is_not_itself_a_run(tmp_path):
+    analysis = tmp_path / "analysis"
+    run = _report(analysis, "20260101T000000Z.json")
+    T.report_pin_path(run).write_text("")
+
+    plan = T.plan_report_sweep(analysis, keep=0, cited={})
+
+    assert _names((*plan.kept, *plan.sweep)) == ["20260101T000000Z.json"]
+
+
+def test_a_cited_run_is_never_swept(tmp_path):
+    analysis = tmp_path / "analysis"
+    _report(analysis, "20260101T000000Z.json")
+    _report(analysis, "20260102T000000Z.json")
+
+    plan = T.plan_report_sweep(
+        analysis, keep=0, cited={"20260101T000000Z.json": "decisions/03-x.md"},
+    )
+
+    run = _disposition(plan, "20260101T000000Z.json")
+    assert run.disposition == T.CITED
+    assert "decisions/03-x.md" in run.reason
+    assert "copy it into measurements/" in run.reason
+    assert _names(plan.sweep) == ["20260102T000000Z.json"]
+
+
+def test_an_externally_reachable_run_is_never_swept(tmp_path):
+    analysis = tmp_path / "analysis"
+    _report(analysis, "20260101T000000Z.json")
+
+    plan = T.plan_report_sweep(
+        analysis, keep=0, cited={},
+        reachable={"20260101T000000Z.json": "compare_to baseline of measurements/m.json"},
+    )
+
+    assert plan.sweep == ()
+    assert _disposition(plan, "20260101T000000Z.json").disposition == T.REACHABLE
+
+
+def test_a_run_kept_by_the_window_keeps_its_baseline(tmp_path):
+    """Reachability is computed over what the plan KEEPS, so a working run the
+    window keeps protects its baseline — while a skipped middle run goes."""
+    analysis = tmp_path / "analysis"
+    _report(analysis, "20260100T000000Z.json")
+    _report(analysis, "20260101T000000Z.json")
+    _report(analysis, "20260102T000000Z.json", baseline="20260100T000000Z.json")
+
+    plan = T.plan_report_sweep(analysis, keep=1, cited={})
+
+    assert _names(plan.sweep) == ["20260101T000000Z.json"]
+    assert _disposition(plan, "20260100T000000Z.json").disposition == T.REACHABLE
+
+
+def test_a_reachable_run_does_not_consume_a_keep_slot(tmp_path):
+    """Like a pin: protecting a baseline must not silently evict a working run."""
+    analysis = tmp_path / "analysis"
+    _report(analysis, "20260100T000000Z.json")
+    _report(analysis, "20260101T000000Z.json")
+    _report(analysis, "20260102T000000Z.json", db_seq=1,
+            baseline="20260101T000000Z.json")
+
+    plan = T.plan_report_sweep(analysis, keep=1, cited={})
+
+    assert plan.sweep == ()
+    assert _disposition(plan, "20260101T000000Z.json").disposition == T.REACHABLE
+    assert _disposition(plan, "20260100T000000Z.json").reason == "within the keep window"
+
+
+def test_reachability_is_transitive(tmp_path):
+    analysis = tmp_path / "analysis"
+    _report(analysis, "20260100T000000Z.json")
+    _report(analysis, "20260101T000000Z.json", baseline="20260100T000000Z.json")
+    _report(analysis, "20260102T000000Z.json", db_seq=9,
+            baseline="20260101T000000Z.json")
+
+    plan = T.plan_report_sweep(analysis, keep=0, cited={})
+
+    assert plan.sweep == ()
+
+
+def test_a_swept_runs_baseline_is_not_protected_by_it(tmp_path):
+    """A run the sweep removes names nothing any more — its baseline is
+    working unless something KEPT reaches it."""
+    analysis = tmp_path / "analysis"
+    _report(analysis, "20260100T000000Z.json")
+    _report(analysis, "20260101T000000Z.json", baseline="20260100T000000Z.json")
+
+    plan = T.plan_report_sweep(analysis, keep=0, cited={})
+
+    assert _names(plan.sweep) == ["20260101T000000Z.json", "20260100T000000Z.json"]
+
+
+def test_an_unreadable_report_refuses_the_sweep_and_names_it(tmp_path):
+    analysis = tmp_path / "analysis"
+    _report(analysis, "20260101T000000Z.json")
+    _report(analysis, "20260102T000000Z.json", body="{not json")
+
+    with pytest.raises(T.SweepRefused, match="20260102T000000Z.json"):
+        T.plan_report_sweep(analysis, keep=0, cited={})
+
+
+def test_an_analysis_in_flight_refuses_unless_forced(tmp_path):
+    analysis = tmp_path / "analysis"
+    _report(analysis, "20260101T000000Z.json")
+    _report(analysis, "20260102T000000Z.json")
+    (analysis / "status.json").write_text(json.dumps({"state": "running"}))
+
+    with pytest.raises(T.SweepRefused, match="in flight"):
+        T.plan_report_sweep(analysis, keep=0, cited={})
+
+    plan = T.plan_report_sweep(analysis, keep=0, cited={}, force=True)
+    assert _names(plan.sweep) == ["20260102T000000Z.json", "20260101T000000Z.json"]
+
+
+def test_plan_report_sweep_writes_nothing(tmp_path):
+    analysis = tmp_path / "analysis"
+    for i in range(3):
+        _report(analysis, f"2026010{i}T000000Z.json")
+    before = {p.name: p.read_bytes() for p in analysis.iterdir()}
+
+    plan = T.plan_report_sweep(analysis, keep=0, cited={})
+
+    assert len(plan.sweep) == 3
+    assert {p.name: p.read_bytes() for p in analysis.iterdir()} == before
+
+
+def test_plan_report_sweep_rejects_a_negative_keep(tmp_path):
+    with pytest.raises(ValueError, match="keep"):
+        T.plan_report_sweep(tmp_path, keep=-1, cited={})
+
+
+def test_execute_sweep_removes_planned_report_files_only(tmp_path):
+    analysis = tmp_path / "analysis"
+    for i in range(3):
+        _report(analysis, f"2026010{i}T000000Z.json")
+
+    plan = T.plan_report_sweep(analysis, keep=1, cited={})
+    result = T.execute_sweep(plan)
+
+    assert sorted(p.name for p in analysis.iterdir()) == ["20260102T000000Z.json"]
+    assert sorted(p.name for p in result.removed) == [
+        "20260100T000000Z.json", "20260101T000000Z.json",
+    ]
+    assert result.freed_bytes == plan.reclaimable_bytes > 0
+    assert result.failures == ()
+
+
+def test_baseline_refs_of_tolerates_every_shape():
+    assert T.baseline_refs_of({}) == ()
+    assert T.baseline_refs_of({"compare_to": None}) == ()
+    assert T.baseline_refs_of({"compare_to": {"baseline": {"ref": None}}}) == ()
+    assert T.baseline_refs_of([]) == ()
+    assert T.baseline_refs_of(
+        {"compare_to": {"baseline": {"ref": "analysis/x.json"}}}
+    ) == ("analysis/x.json",)
+
+
+@pytest.mark.parametrize("ref", [
+    "analysis/20260101T000000Z.json",
+    "~/songs/demo/analysis/20260101T000000Z.json",
+    "/abs/songs/demo/analysis/20260101T000000Z.json",
+])
+def test_ref_basename_reads_every_portable_path_form(ref):
+    assert T.ref_basename(ref) == "20260101T000000Z.json"
+
+
+# --- the song-level plan: decisions cite, measurements reach ----------------
+
+
+def _song(tmp_path: Path) -> Path:
+    song = tmp_path / "demo"
+    (song / "decisions").mkdir(parents=True)
+    return song
+
+
+def test_song_plan_protects_a_run_a_decision_cites(tmp_path):
+    song = _song(tmp_path)
+    _report(song / "analysis", "20260101T000000Z.json")
+    _report(song / "analysis", "20260102T000000Z.json")
+    (song / "decisions" / "01-x.md").write_text(
+        "the numbers in `analysis/20260101T000000Z.json` say so", encoding="utf-8",
+    )
+
+    plan = T.plan_song_report_sweep(song, keep=0)
+
+    run = _disposition(plan, "20260101T000000Z.json")
+    assert (run.disposition, run.reason.split(";")[0]) == (
+        T.CITED, "cited by decisions/01-x.md",
+    )
+    assert _names(plan.sweep) == ["20260102T000000Z.json"]
+
+
+def test_song_plan_protects_the_baseline_of_a_measurement(tmp_path):
+    """A cited run is permanent, so the baseline it names stays reachable even
+    when nothing left in analysis/ names it — the shape R7 produced in the
+    shipped example (the after report promoted, the before report left)."""
+    song = _song(tmp_path)
+    _report(song / "analysis", "20260101T000000Z.json", db_seq=1)
+    _report(song / "analysis", "20260102T000000Z.json", db_seq=1)
+    _report(song / "measurements", "20260103T000000Z.json",
+            baseline="20260101T000000Z.json")
+
+    plan = T.plan_song_report_sweep(song, keep=0)
+
+    run = _disposition(plan, "20260101T000000Z.json")
+    assert run.disposition == T.REACHABLE
+    assert run.reason == "compare_to baseline of measurements/20260103T000000Z.json"
+    assert plan.sweep == ()
+
+
+def test_song_plan_refuses_an_unreadable_measurement(tmp_path):
+    song = _song(tmp_path)
+    _report(song / "analysis", "20260101T000000Z.json")
+    _report(song / "measurements", "m.json", body="{broken")
+
+    with pytest.raises(T.SweepRefused, match="m.json"):
+        T.plan_song_report_sweep(song, keep=0)
+
+
+def test_song_plan_never_targets_measurements(tmp_path):
+    song = _song(tmp_path)
+    _report(song / "measurements", "2026-01-01-uncited.json")
+
+    plan = T.plan_song_report_sweep(song, keep=0)
+
+    assert plan.sweep == () and plan.kept == ()
+
+
+# --- accountability: every tracked evidence file is cited or reachable ------
+
+
+def test_an_uncited_measurement_is_unaccounted(tmp_path):
+    song = _song(tmp_path)
+    (song / "measurements").mkdir()
+    (song / "measurements" / "lens.txt").write_text("x", encoding="utf-8")
+
+    loose = T.unaccounted_evidence(song)
+
+    assert [u.path.name for u in loose] == ["lens.txt"]
+
+
+def test_a_measurement_cited_by_a_decision_is_accounted(tmp_path):
+    song = _song(tmp_path)
+    (song / "measurements").mkdir()
+    (song / "measurements" / "lens.txt").write_text("x", encoding="utf-8")
+    (song / "decisions" / "01.md").write_text("see measurements/lens.txt")
+
+    assert T.unaccounted_evidence(song) == []
+
+
+def test_an_extra_citing_root_accounts_only_for_what_it_cites(tmp_path):
+    """Widening the citing surface is not a blanket pass: an uncited
+    measurement still fails with the extra root present."""
+    song = _song(tmp_path)
+    (song / "measurements").mkdir()
+    (song / "measurements" / "quoted.json").write_text("{}", encoding="utf-8")
+    (song / "measurements" / "orphan.json").write_text("{}", encoding="utf-8")
+    tour = tmp_path / "tour.md"
+    tour.write_text("figures from measurements/quoted.json", encoding="utf-8")
+
+    assert [u.path.name for u in T.unaccounted_evidence(song)] == [
+        "orphan.json", "quoted.json",
+    ]
+    loose = T.unaccounted_evidence(song, citing_roots=[tour])
+    assert [u.path.name for u in loose] == ["orphan.json"]
+
+
+def test_an_analysis_run_is_accounted_by_being_a_tracked_runs_baseline(tmp_path):
+    song = _song(tmp_path)
+    _report(song / "analysis", "20260101T000000Z.json")
+    _report(song / "measurements", "20260102T000000Z.json",
+            baseline="20260101T000000Z.json")
+    (song / "decisions" / "01.md").write_text("measurements/20260102T000000Z.json")
+
+    assert T.unaccounted_evidence(song) == []
+
+
+def test_an_uncited_unreferenced_analysis_run_is_unaccounted(tmp_path):
+    """Being the newest for its db_seq keeps a run on disk, but does not
+    account for it in a tracked tree — the rule is stricter than the keep-set."""
+    song = _song(tmp_path)
+    _report(song / "analysis", "20260101T000000Z.json", db_seq=3)
+    (song / "analysis" / "status.json").write_text("{}")
+
+    loose = T.unaccounted_evidence(song)
+
+    assert [u.path.name for u in loose] == ["20260101T000000Z.json"]

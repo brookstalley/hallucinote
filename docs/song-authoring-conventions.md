@@ -604,13 +604,15 @@ unreadable library warns and never blocks the build.
 A kit is identified by its `preset_query`, else its `browser_path`, else its name. A
 name-only match says so when it seeds, because two different racks can share a name, and an
 unnamed `Drum Rack` with no preset selector is never shared. When two songs capture the same
-kit differently, the later capture becomes the library's entry and the earlier one is kept:
+kit differently, the later *accepted* capture becomes the library's entry and the earlier one is kept:
 `hallucinote kits list` shows both, and `hallucinote kits forget <identity>` (or `--all`)
 drops them.
 
 A seeded mapping comes from this machine. The song carries it durably only once its own
 capture lands in `captured_session.json`, so capture before you share the song. Push's
-automatic pad probe fills the song but not the library; only capture fills the library.
+automatic pad probe fills the song but not the library (#576). Only an accepted capture
+fills the library: `/song-snapshot` runs `hallucinote kits record` once the canonical
+`captured_session.json` is written, and a capture you reject never reaches it.
 
 ## Per-chain authorship (choke groups, chain mixer)
 

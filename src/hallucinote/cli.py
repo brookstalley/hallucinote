@@ -74,7 +74,7 @@ _SUMMARY: dict[str, str] = {
     "prose-drift": "report build.py prose naming a device the song does not build, or automation it lacks (exit 2 without the inventory cache)",
     "init-workspace": "create a hallucinote.toml songs-workspace marker (+ git init)",
     "inventory": "refresh the offline browser/instrument cache",
-    "kits": "list or forget this machine's captured drum-kit pad layouts (filled by capture)",
+    "kits": "list, record or forget this machine's captured drum-kit pad layouts (filled when a capture is accepted)",
     "evidence": "list/prune/pin mix-review evidence runs (cited, reachable, pinned, working)",
     "reference-curves": "maintainer: rebuild per-genre tonal-balance reference curves from a licensed local corpus",
     "asset": "add a sample to a song's assets/sources with its provenance; list / verify the manifest",

@@ -42,6 +42,18 @@ pytestmark = [
 ]
 
 
+@pytest.fixture(autouse=True)
+def _kit_library_in_tmp(monkeypatch, tmp_path_factory):
+    """A safety net, not a precondition: the assembler writes no kit library
+    (kits are recorded where a capture is ACCEPTED), and
+    test_a_capture_alone_never_touches_the_kit_library guards that. But if it
+    ever regresses, every capture test here would write the developer's real
+    ~/.hallucinote/kits before the guard reported, so this module points the
+    default at a temp file."""
+    cache = tmp_path_factory.mktemp("kit-library") / "cache.json"
+    monkeypatch.setattr(KL, "cache_path", lambda: cache)
+
+
 # ---------- W4-C: strip_return_slot_prefix ----------
 
 

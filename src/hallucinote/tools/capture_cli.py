@@ -20,7 +20,8 @@ Workflow (deterministic — NODE-ADDR Chunk B):
      `songs/<slug>/captured_session.refresh.json` (carrying `browser_path`
      forward from the existing snapshot).
   3. ``diff`` the refresh against the committed snapshot; on confirm, ``merge``
-     + overwrite (the `/song-snapshot` skill drives the gate).
+     + overwrite, then ``hallucinote kits record`` the canonical file (the
+     `/song-snapshot` skill drives the gate).
   4. `build.py` calls `hallucinote.capture.replay_capture(...)` to ingest.
 
 CLI subcommands:

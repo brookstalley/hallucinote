@@ -25,6 +25,7 @@ import pytest
 _SKILLS_ROOT = pathlib.Path(__file__).resolve().parents[3] / "skills"
 INSTALL_SKILL = _SKILLS_ROOT / "ableton-mcp-install" / "SKILL.md"
 UNINSTALL_SKILL = _SKILLS_ROOT / "ableton-mcp-uninstall" / "SKILL.md"
+MODE_SWITCH_SKILL = _SKILLS_ROOT / "ableton-mode-switch" / "SKILL.md"
 
 
 @pytest.fixture(scope="module")
@@ -37,6 +38,12 @@ def install_text() -> str:
 def uninstall_text() -> str:
     assert UNINSTALL_SKILL.exists(), f"uninstall SKILL.md missing at {UNINSTALL_SKILL}"
     return UNINSTALL_SKILL.read_text(encoding="utf-8")
+
+
+@pytest.fixture(scope="module")
+def mode_switch_text() -> str:
+    assert MODE_SWITCH_SKILL.exists(), f"mode-switch SKILL.md missing at {MODE_SWITCH_SKILL}"
+    return MODE_SWITCH_SKILL.read_text(encoding="utf-8")
 
 
 # Hand-authored mutation shell that must NOT appear in the skills' COMMAND blocks
@@ -125,6 +132,125 @@ def test_install_skill_documents_analyzer_and_suite(install_text):
     assert "Max Audio Effect" in install_text
     assert "max_for_live_available" in install_text
     assert "Live Suite" in install_text
+
+
+# --- a running Live: warn and proceed on macOS, restart afterwards ---------------
+
+
+def _bullet(text: str, lead: str) -> str:
+    """The Markdown list item starting with ``lead`` (through its last line)."""
+    lines = text.splitlines()
+    start = next(
+        (i for i, line in enumerate(lines) if line.startswith(f"- {lead}")), None,
+    )
+    assert start is not None, f"no bullet starting {lead!r}"
+    end = next(
+        (j for j in range(start + 1, len(lines))
+         if lines[j].startswith("- ") or not lines[j].strip()),
+        len(lines),
+    )
+    return "\n".join(lines[start:end])
+
+
+def _section(text: str, heading: str) -> str:
+    """The body under a Markdown heading, up to the next heading of any level."""
+    lines = text.splitlines()
+    start = next((i for i, line in enumerate(lines) if line.strip() == heading), None)
+    assert start is not None, f"no heading {heading!r}"
+    end = next(
+        (j for j in range(start + 1, len(lines)) if lines[j].startswith("#")),
+        len(lines),
+    )
+    return "\n".join(lines[start + 1:end])
+
+
+def test_install_skill_warns_rather_than_refuses_on_running_live(install_text):
+    """On macOS a running Live is warned about, never refused: the vendor is an
+    atomic swap Live cannot observe, and the requirement that matters is the
+    quit-and-reopen AFTER it. The regression this holds: someone "hardens" the
+    skill by restoring the refusal, and nothing else notices because it is prose."""
+    mac = _bullet(install_text, "**`live.is_running` on macOS")
+    assert "refuse" not in mac.lower()
+    assert "proceed" in mac
+    assert "quit" in mac and "reopen" in mac
+    assert "⌘Q" in mac
+    # `null` (the probe failed) is treated as running, not as "ask the user".
+    assert "`null`" in mac
+
+
+def test_install_skill_keeps_the_refusal_on_windows(install_text):
+    """The evidence is macOS-only. Windows can lock a directory an application
+    holds open, so the relaxation must stay platform-conditional."""
+    win = _bullet(install_text, "**`live.is_running` on Windows")
+    assert "refuse" in win
+
+
+def test_install_skill_requires_live_restart_when_live_was_running(install_text):
+    """A vendor under a running Live is not working until Live restarts: the
+    update checklist must fire for it, and its quit-and-reopen line must be the
+    user's unchecked step."""
+    handoff = _section(install_text, "### 5a — Finish the install (classify fresh vs update)")
+    classify = _bullet(handoff, "**Update / reinstall**")
+    assert "Live was running" in classify
+    assert "must not be reported as working" in handoff
+    you_steps = [line for line in handoff.splitlines() if line.startswith("- [ ] **You**")]
+    assert any("Quit Ableton Live fully" in s and "⌘Q" in s for s in you_steps), (
+        "the update checklist must leave 'quit Live fully and reopen' to the user"
+    )
+    edge = _bullet(install_text, "**Live is running**")
+    assert "refuse" not in edge.split("On Windows")[0].lower()
+
+
+def test_install_skill_narrows_the_analyzer_caveat_to_renders(install_text):
+    step = _section(install_text, "## Step 3d — Install the HallucinoteAnalyzer device")
+    assert "render" in step and "Live open?" in step
+
+
+# --- /ableton-mode-switch: re-vendor to the running server, never a copy of its own ---
+
+
+def test_mode_switch_skill_uses_switch_status_and_install_cli(mode_switch_text):
+    code = _fenced_blocks(mode_switch_text)
+    assert "switch-status" in code
+    assert "install-remote-script" in code
+
+
+def test_mode_switch_skill_vendors_only_from_the_running_server(mode_switch_text):
+    """Every vendor call must name the server's own copy and version. Vendoring
+    from the invoking interpreter re-creates the exact coexistence mismatch the
+    skill exists to clear."""
+    code = _fenced_blocks(mode_switch_text)
+    calls = [line for line in code.splitlines() if "install-remote-script" in line]
+    assert calls, "mode-switch must invoke install-remote-script"
+    for call in calls:
+        assert "--from-package-root" in call and "<SERVER_ROOT>" in call
+        assert "--require-server-version" in call and "<SERVER_VERSION>" in call
+
+
+def test_mode_switch_skill_has_no_handauthored_mutation_shell(mode_switch_text):
+    _assert_no_mutation_shell(mode_switch_text, "mode-switch")
+
+
+def test_mode_switch_skill_hands_over_the_restart(mode_switch_text):
+    """The restart and the reconnect are the user's, and the switch is not
+    reported done before them."""
+    you_steps = [
+        line for line in mode_switch_text.splitlines() if line.startswith("- [ ] **You**")
+    ]
+    assert any("Quit Ableton Live fully" in s and "⌘Q" in s for s in you_steps)
+    assert any("/mcp" in s for s in you_steps)
+    assert "Do not report the switch as done" in mode_switch_text
+
+
+def test_mode_switch_skill_never_falls_back_to_the_invoking_copy(mode_switch_text):
+    step1 = _section(mode_switch_text, "## Step 1 — Read the running server's identity")
+    assert "do **not** substitute" in step1
+
+
+def test_mode_switch_skill_frontmatter_names_itself(mode_switch_text):
+    head = mode_switch_text.split("---", 2)[1]
+    assert "name: ableton-mode-switch" in head
+    assert "Use when" in head
 
 
 # --- structural skills auto-load the analyzer (unchanged; unrelated to the rewrite) ---

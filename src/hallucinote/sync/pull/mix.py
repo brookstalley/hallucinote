@@ -19,6 +19,7 @@ from ._core import (
     ApplyResult,
     PullCall,
     PullPlan,
+    _beats_to_position_bar,
     _bool_db,
     _floats_differ,
     _ints_differ,
@@ -177,7 +178,10 @@ def _apply_session_info(
     """Ingest fields from `ableton_session(action='info')`: master volume /
     pan, plus the *global* tempo + time signature (the bar-1 row in each map).
     Multi-point tempo / signature maps are an MCP read gap — pull leaves any
-    non-bar-1 rows untouched until per-point reads land."""
+    non-bar-1 rows untouched until per-point reads land.
+
+    The same payload carries the arrangement loop region. That is REPORTED as a
+    note and never stored — see :func:`_report_loop_region`."""
     _apply_session_master(
         conn, song_id=song_id, result=result, out=out,
         actor=actor, request_id=request_id, reason=reason,
@@ -189,6 +193,103 @@ def _apply_session_info(
     _apply_session_signature(
         conn, song_id=song_id, result=result, out=out,
         actor=actor, request_id=request_id, reason=reason,
+    )
+    _report_loop_region(conn, song_id=song_id, result=result, out=out)
+
+
+def _report_loop_region(
+    conn: sqlite3.Connection,
+    *,
+    song_id: str,
+    result: dict[str, Any],
+    out: ApplyResult,
+) -> None:
+    """Report the live arrangement loop region against the song's sections, as
+    one line in ``out.notes``. Read-only: no mutator, no event, no counter.
+
+    Arrangement-view state is deliberately not round-tripped. The DB is
+    materialized from ``build.py`` + ``captured_session.json``; a pulled loop
+    column would have no git-tracked source, so the next rebuild would drop it
+    and the column would read right once and wrong forever after. What the
+    agent needs is orientation — which bars the composer is working on — and
+    that is a read, not storage. (Zoom is not reported at all: the Live LOM
+    only steps it and exposes no getter.)
+
+    Never fails the pull and never counts as unreadable: a missing or malformed
+    ``loop`` key, a disabled loop, a zero-length loop and a loop past the last
+    section each produce a line. Beats go to bars through the song's meter map,
+    never by dividing by four, because the section rows are in the song's bars.
+    """
+    prefix = "arrangement loop (not stored):"
+    loop = result.get("loop")
+    if not isinstance(loop, dict):
+        out.notes.append(
+            f"{prefix} the session info carried no loop region, so the bars "
+            f"being auditioned are unknown"
+        )
+        return
+    try:
+        start_beats = float(loop["start"])
+        length_beats = float(loop["length"])
+    except (KeyError, TypeError, ValueError):
+        out.notes.append(
+            f"{prefix} the loop region was unreadable "
+            f"(start={loop.get('start')!r}, length={loop.get('length')!r})"
+        )
+        return
+    state = "on" if loop.get("enabled") else "off"
+    if start_beats < 0 or length_beats < 0:
+        out.notes.append(
+            f"{prefix} {state}, but the region is malformed "
+            f"(start={start_beats:g} beats, length={length_beats:g} beats)"
+        )
+        return
+
+    ts_rows = list(Q.get_time_signature_map(conn, song_id))
+    start_bar = _beats_to_position_bar(start_beats, ts_rows)
+    if length_beats == 0:
+        out.notes.append(
+            f"{prefix} {state}, zero-length at bar {_fmt_bar(start_bar)}, so "
+            f"it covers no bars"
+        )
+        return
+    end_bar = _beats_to_position_bar(start_beats + length_beats, ts_rows)
+
+    sections = list(Q.get_sections_for_song(conn, song_id))
+    covered = [
+        s["name"] for s in sections
+        if float(s["start_bar"]) < end_bar and float(s["end_bar"]) > start_bar
+    ]
+    line = f"{prefix} {state}, {_fmt_bar_span(start_bar, end_bar)}"
+    if covered:
+        line += " — covers " + ", ".join(repr(n) for n in covered)
+    else:
+        line += " — no section covers those bars"
+    last_end = max((float(s["end_bar"]) for s in sections), default=None)
+    if last_end is not None and end_bar > last_end:
+        line += (
+            f" (the region runs past the last section, which ends before bar "
+            f"{_fmt_bar(last_end)})"
+        )
+    out.notes.append(line)
+
+
+def _fmt_bar(bar: float) -> str:
+    """A bar position for a human: ``33`` on a barline, ``33.5`` inside a bar."""
+    return f"{round(bar, 3):g}"
+
+
+def _fmt_bar_span(start_bar: float, end_bar: float) -> str:
+    """A half-open ``[start_bar, end_bar)`` region in the words a composer
+    uses: whole-bar regions as inclusive bar numbers (``bars 33–48``), anything
+    else as the two positions with the end marked exclusive."""
+    start_r, end_r = round(start_bar, 6), round(end_bar, 6)
+    if start_r.is_integer() and end_r.is_integer():
+        first, last = int(start_r), int(end_r) - 1
+        return f"bar {first}" if first == last else f"bars {first}–{last}"
+    return (
+        f"bar {_fmt_bar(start_bar)} up to (not including) bar "
+        f"{_fmt_bar(end_bar)}"
     )
 
 
@@ -311,7 +412,8 @@ def _apply_session_signature(
     reason: str | None,
 ) -> None:
     """Upsert the bar-1 time_signature_map row from `session_info.signature`
-    (string `"N/D"`). Per-arrangement signature changes are an MCP read gap."""
+    (the handler's ``{numerator, denominator}`` dict; a `"N/D"` string is also
+    accepted). Per-arrangement signature changes are an MCP read gap."""
     sig_in = result.get("signature")
     if sig_in is None:
         return

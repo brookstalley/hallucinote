@@ -1197,6 +1197,218 @@ def test_apply_session_signature_parse_error_warns(conn, song, session):
     assert any("parse error" in w for w in out.warnings)
 
 
+def test_apply_session_signature_accepts_handler_dict_shape(conn, song, session):
+    """`ableton_session(action='info')` returns the signature as a
+    `{numerator, denominator}` dict. `pull_cli execute` passes that payload to
+    apply unconverted, so apply must read it — not warn "parse error" and drop
+    the signature on every real pull."""
+    results = [_result(
+        "session_info", {"signature": {"numerator": 7, "denominator": 8}},
+    )]
+    out = pull.apply_pull_results(
+        conn, results, song_id=song, session_id=session
+    )
+    assert out.warnings == []
+    assert out.mutations == 1
+    rows = Q.get_time_signature_map(conn, song)
+    assert [(r["numerator"], r["denominator"]) for r in rows] == [(7, 8)]
+
+
+def test_apply_session_signature_malformed_dict_warns(conn, song, session):
+    results = [_result("session_info", {"signature": {"numerator": 4}})]
+    out = pull.apply_pull_results(
+        conn, results, song_id=song, session_id=session
+    )
+    assert out.mutations == 0
+    assert any("parse error" in w for w in out.warnings)
+
+
+# ---------------------------------------------------------------------------
+# apply_pull_results — session_info / arrangement loop region (#250)
+#
+# View state is not round-tripped: the loop region is REPORTED against the
+# section rows as a note and never stored.
+# ---------------------------------------------------------------------------
+
+
+def _event_count(conn) -> int:
+    return conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+
+
+def _loop(start, length, *, enabled=True):
+    return {"loop": {"enabled": enabled, "start": start, "length": length}}
+
+
+@pytest.fixture
+def four_four_song(conn, song):
+    """4/4, sections verse-1 (bars 1-16), chorus-1 (17-32), chorus-2 (33-48)."""
+    M.add_time_signature_point(conn, song_id=song, start_bar=1.0,
+                               numerator=4, denominator=4)
+    M.create_section(conn, song_id=song, name="verse-1", start_bar=1, end_bar=17)
+    M.create_section(conn, song_id=song, name="chorus-1", start_bar=17, end_bar=33)
+    M.create_section(conn, song_id=song, name="chorus-2", start_bar=33, end_bar=49)
+    return song
+
+
+def test_loop_region_reported_against_sections_and_not_stored(
+    conn, four_four_song, session,
+):
+    before = _event_count(conn)
+    out = pull.apply_pull_results(
+        conn, [_result("session_info", _loop(128.0, 64.0))],
+        song_id=four_four_song, session_id=session,
+    )
+    assert out.mutations == 0
+    assert out.details == []
+    assert out.unreadable == 0
+    assert _event_count(conn) == before
+    assert len(out.notes) == 1
+    note = out.notes[0]
+    assert "not stored" in note
+    assert "on" in note
+    assert "bars 33–48" in note
+    assert "'chorus-2'" in note
+    assert "'chorus-1'" not in note
+
+
+def test_loop_region_names_every_section_it_spans(conn, four_four_song, session):
+    # bars 13-20: tail of verse-1 into the head of chorus-1
+    out = pull.apply_pull_results(
+        conn, [_result("session_info", _loop(48.0, 32.0))],
+        song_id=four_four_song, session_id=session,
+    )
+    assert "bars 13–20" in out.notes[0]
+    assert "'verse-1', 'chorus-1'" in out.notes[0]
+
+
+def test_loop_region_covering_no_section_says_so(conn, four_four_song, session):
+    # bars 57-64: past the last section (which ends at bar 48)
+    out = pull.apply_pull_results(
+        conn, [_result("session_info", _loop(224.0, 32.0))],
+        song_id=four_four_song, session_id=session,
+    )
+    note = out.notes[0]
+    assert "no section covers those bars" in note
+    assert "past the last section" in note
+    assert out.unreadable == 0
+
+
+def test_loop_region_partly_past_the_end_names_what_it_covers(
+    conn, four_four_song, session,
+):
+    # bars 45-52: the end of chorus-2, then past the last section
+    out = pull.apply_pull_results(
+        conn, [_result("session_info", _loop(176.0, 32.0))],
+        song_id=four_four_song, session_id=session,
+    )
+    note = out.notes[0]
+    assert "'chorus-2'" in note
+    assert "past the last section" in note
+
+
+def test_loop_region_disabled_still_reports_the_region(
+    conn, four_four_song, session,
+):
+    out = pull.apply_pull_results(
+        conn, [_result("session_info", _loop(128.0, 64.0, enabled=False))],
+        song_id=four_four_song, session_id=session,
+    )
+    assert out.unreadable == 0 and out.mutations == 0
+    note = out.notes[0]
+    assert "off" in note
+    assert "bars 33–48" in note
+
+
+def test_loop_region_zero_length(conn, four_four_song, session):
+    out = pull.apply_pull_results(
+        conn, [_result("session_info", _loop(128.0, 0.0))],
+        song_id=four_four_song, session_id=session,
+    )
+    assert out.unreadable == 0 and out.warnings == []
+    assert "zero-length at bar 33" in out.notes[0]
+
+
+@pytest.mark.parametrize("payload", [
+    {},                                              # no loop key at all
+    {"loop": None},
+    {"loop": {"enabled": True}},                     # no start/length
+    {"loop": {"enabled": True, "start": "x", "length": 4.0}},
+    {"loop": {"enabled": True, "start": -4.0, "length": 4.0}},
+])
+def test_loop_region_missing_or_malformed_reports_a_line(
+    conn, four_four_song, session, payload,
+):
+    out = pull.apply_pull_results(
+        conn, [_result("session_info", payload)],
+        song_id=four_four_song, session_id=session,
+    )
+    assert out.unreadable == 0
+    assert out.mutations == 0
+    assert out.warnings == []
+    assert len(out.notes) == 1
+    assert "not stored" in out.notes[0]
+
+
+def test_loop_region_bars_go_through_the_meter_map(conn, song, session):
+    """7/4: beat 28 is bar 5, not bar 8 (28 / 4). A 4/4 fixture cannot tell
+    the meter-map conversion from `beats / 4`, which is why this one exists."""
+    M.add_time_signature_point(conn, song_id=song, start_bar=1.0,
+                               numerator=7, denominator=4)
+    M.create_section(conn, song_id=song, name="a", start_bar=1, end_bar=5)
+    M.create_section(conn, song_id=song, name="b", start_bar=5, end_bar=9)
+    out = pull.apply_pull_results(
+        conn, [_result("session_info", _loop(28.0, 28.0))],
+        song_id=song, session_id=session,
+    )
+    note = out.notes[0]
+    assert "bars 5–8" in note
+    assert "'b'" in note and "'a'" not in note
+
+
+def test_loop_region_off_barline_reports_positions(conn, four_four_song, session):
+    out = pull.apply_pull_results(
+        conn, [_result("session_info", _loop(130.0, 4.0))],
+        song_id=four_four_song, session_id=session,
+    )
+    assert "bar 33.5 up to (not including) bar 34.5" in out.notes[0]
+
+
+def test_score_globals_pull_differing_only_by_loop_makes_no_mutation(
+    conn, four_four_song, session, master,
+):
+    """R4: a set whose only difference from the DB is the loop region reports
+    zero mutations and writes no event."""
+    M.add_tempo_point(conn, song_id=four_four_song, start_bar=1.0,
+                      tempo_bpm=120.0)
+    before = _event_count(conn)
+    payload = {
+        "tempo": 120.0,
+        "signature": {"numerator": 4, "denominator": 4},
+        "master": {"volume": 0.85, "panning": 0.0},
+        **_loop(128.0, 64.0),
+    }
+    out = pull.apply_pull_results(
+        conn, [_result("session_info", payload)],
+        song_id=four_four_song, session_id=session,
+    )
+    assert out.mutations == 0
+    assert out.no_ops == 3
+    assert _event_count(conn) == before
+    assert len(out.notes) == 1
+
+
+def test_schema_has_no_view_state_columns():
+    """View state is deliberately not round-tripped (#250): a pulled loop or
+    zoom column would have no git-tracked source, so the next rebuild would
+    silently revert it. Catch a future "just add the column" here."""
+    import re
+
+    import hallucinote.db as db_pkg
+
+    schema = (Path(db_pkg.__file__).parent / "schema.sql").read_text()
+    assert not re.search(r"loop_start|loop_length|zoom|follow_song", schema)
+
+
 # ---------------------------------------------------------------------------
 # apply_pull_results — cue_points_list (W3-2)
 # ---------------------------------------------------------------------------
@@ -5046,6 +5258,41 @@ def test_pull_cli_plan_and_apply_roundtrip(tmp_path):
     )
     summary = json.loads(p2.stdout)
     assert summary["mutations"] == 1
+
+
+def test_pull_cli_apply_prints_loop_note_as_not_stored(tmp_path):
+    """The loop-region note reaches the operator on stderr under a NOT-stored
+    heading, and rides the JSON report's `notes` — never `details`."""
+    db_path = tmp_path / "loop.db"
+    conn = init_db(db_path)
+    song_id = M.create_song(conn, name="loop", key="Dm")
+    M.create_section(conn, song_id=song_id, name="chorus-2",
+                     start_bar=33, end_bar=49)
+    session_id = M.create_ableton_session(conn, song_id=song_id, name="draft")
+    conn.close()
+
+    plan_path = tmp_path / "plan.json"
+    plan_path.write_text(json.dumps({
+        "domain": "score-globals", "song_id": song_id,
+        "session_id": session_id, "calls": [], "notes": [],
+    }))
+    results_path = tmp_path / "results.json"
+    results_path.write_text(json.dumps([
+        {"key": "session_info", "ok": True, "tool": "ableton_session",
+         "result": {"loop": {"enabled": True, "start": 128.0, "length": 64.0}}},
+    ]))
+    p = subprocess.run(
+        [sys.executable, "-m", "hallucinote.sync.pull_cli",
+         "apply", session_id, "--db", str(db_path),
+         "--plan", str(plan_path), "--results", str(results_path)],
+        capture_output=True, text=True, check=True,
+    )
+    summary = json.loads(p.stdout)
+    assert summary["mutations"] == 0
+    assert summary["details"] == []
+    assert len(summary["notes"]) == 1
+    assert "NOT stored" in p.stderr
+    assert "'chorus-2'" in p.stderr
 
 
 def test_pull_cli_apply_exits_nonzero_when_results_unreadable(tmp_path):

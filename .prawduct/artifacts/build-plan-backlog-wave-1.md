@@ -278,24 +278,55 @@ Integration: `src/hallucinote/sync/push/plan.py` (`_describe_arc_outcome`),
 `.prawduct/operator-verification.md`.
 
 ### Chunk C2: prose drift tool (#220)
-Open. New `src/hallucinote/tools/prose_drift.py` + test + committed fixture; the song template;
-`docs/running-the-engine.md`. Conventions prose and the `cli.py` line go through the coordinator.
+Merged 2026-09-23. `src/hallucinote/tools/prose_drift.py`, `src/hallucinote/tools/templates/song/build.py.tmpl`,
+`docs/running-the-engine.md`, `tests/unit/tools/test_prose_drift.py`,
+`tests/unit/tools/fixtures/prose_drift/phantom_shifter_build.py.txt`,
+`tests/unit/tools/fixtures/prose_drift/phantom_shifter_snapshot.json`.
+Integration: `src/hallucinote/cli.py`, `docs/song-authoring-conventions.md`.
 
 ### Chunk C3: kit library (#258)
-Open. New `src/hallucinote/kit_library.py`; `src/hallucinote/kits.py`; the `drum_pads` write site in
-`src/hallucinote/capture.py`; `docs/capability-truth.md`; their tests.
+Merged 2026-09-23. `src/hallucinote/kit_library.py`, `src/hallucinote/kits.py`, `src/hallucinote/capture.py`,
+`docs/capability-truth.md`, `tests/unit/test_kit_library.py`, `tests/unit/test_kits.py`,
+`tests/unit/capture/test_capture.py`. Integration: `src/hallucinote/cli.py`, `docs/running-the-engine.md`,
+`docs/song-authoring-conventions.md`, `tests/conftest.py` (kit-library isolation).
 
 ### Chunk C4: install + mode-switch status (#311, #312)
-Open. See the re-verification's corrected C4 row.
+Merged 2026-09-23. `hallucinote_mcp/src/hallucinote_mcp/install_paths.py`,
+`hallucinote_mcp/src/hallucinote_mcp/cli/__init__.py`, `hallucinote_mcp/src/hallucinote_mcp/cli/switch_status.py`,
+`hallucinote_mcp/src/hallucinote_mcp/server.py`, `skills/ableton-mcp-install/SKILL.md`,
+`skills/ableton-mode-switch/SKILL.md`, `skills/ableton-pull/SKILL.md`, `skills/song-workflow/SKILL.md`,
+`docs/known-issues.md`, `docs/dev-vs-use-coexistence.md`, `docs/skills.md`,
+`hallucinote_mcp/tests/unit/test_install_skill_consistency.py`, `hallucinote_mcp/tests/unit/test_switch_status.py`.
+Integration: `README.md`, `docs/release-process.md`, `.claude/rules/learnings/core.md`.
 
 ### Chunk C6: evidence retention (#455)
-Open. `src/hallucinote/takes.py`; new `src/hallucinote/tools/evidence_cli.py`; `examples/punk-fate/`;
-the retention section of `docs/song-authoring-conventions.md`; their tests.
+Merged 2026-09-23. `src/hallucinote/takes.py`, `src/hallucinote/tools/evidence_cli.py`,
+`examples/punk-fate/measurements/20260811T051617Z.json`, `examples/punk-fate/decisions/07-the-bass-carries-the-engine.md`,
+`docs/song-authoring-conventions.md`, `docs/tour.md`, `tests/unit/test_takes.py`,
+`tests/unit/tools/test_evidence_cli.py`, `tests/preferences/test_evidence_retention.py`,
+`tests/preferences/test_tour_freshness.py`. Integration: `src/hallucinote/cli.py`,
+`src/hallucinote/tools/captures_cli.py`, `hallucinote_mcp/src/hallucinote_mcp/server_side/analysis.py`.
 
 ### Chunk C9: imaging control pair, Chunk A (#292)
-Open, after C8. `src/hallucinote/audio/analyze.py`, `src/hallucinote/audio/report.py` (owns the one
-`SCHEMA_VERSION` bump, carrying C8's `masking_ceiling_hz` with it),
-`hallucinote_mcp/src/hallucinote_mcp/server_side/analysis.py`, the mix-review and compose-review skills.
+Merged 2026-09-23. Owns the release's one report `SCHEMA_VERSION` bump ("2").
+`src/hallucinote/audio/analyze.py`, `src/hallucinote/audio/report.py`, `src/hallucinote/audio/__init__.py`,
+`hallucinote_mcp/src/hallucinote_mcp/server_side/analysis.py`, `skills/mix-review/SKILL.md`,
+`skills/compose-review/SKILL.md`, `tests/unit/audio/test_image_realization.py`, `tests/unit/audio/test_analyze.py`,
+`tests/unit/audio/test_lens_gating_declared.py`, `tests/unit/audio/test_report.py`,
+`hallucinote_mcp/tests/unit/test_declared_image_controls.py`. Integration: `hallucinote_mcp/src/hallucinote_mcp/server.py`,
+`skills/render-analyze/SKILL.md`, `.prawduct/artifacts/arrangement-model.md`,
+`hallucinote_mcp/tests/unit/test_handlers_analysis.py`.
+
+### Chunk C261: reference curves machinery (#261)
+Merged 2026-09-23. Machinery only; the per-genre curves are the owner's step (licensed corpus).
+`src/hallucinote/audio/reference.py`, `src/hallucinote/audio/reference_curves/manifest.json`,
+`src/hallucinote/tools/build_reference_curves.py`, `src/hallucinote/audio/report.py`,
+`src/hallucinote/audio/analyze.py`, `src/hallucinote/audio/__init__.py`, `pyproject.toml`,
+`src/hallucinote/db/schema.sql`, `src/hallucinote/db/connection.py`, `src/hallucinote/db/events.py`,
+`src/hallucinote/db/mutations/songs.py`, `src/hallucinote/db/mutations/__init__.py`,
+`hallucinote_mcp/src/hallucinote_mcp/server_side/analysis.py`, `skills/mix-review/SKILL.md`,
+`tests/unit/audio/test_reference.py`, `tests/unit/tools/test_build_reference_curves.py`.
+Integration: `src/hallucinote/cli.py`, `docs/running-the-engine.md`, `docs/song-authoring-conventions.md`.
 
 ### Status
 
@@ -304,9 +335,9 @@ other branches while the plan sat unmerged — they are closed, not delivered fr
 
 - [x] Phase 0 — #487 · registry pre-land (event constant only; the version bump was dropped as not behaviour-free)
 - [x] #479 (dispatch first) — built and reviewed 2026-09-22 on `fix/479-envelope-staircase`, merged into the integration branch; three Live boxes pending in `operator-verification.md`
-- [x] C1 — shipped elsewhere · [ ] C2 · [ ] C3 · [ ] C4 (#311 #312) · [x] C5 · [ ] C6
-- [x] C7 · [x] C8 (#502) · [ ] C9 · [x] C10 · [x] C11 · [x] C12 — shipped elsewhere
-- [x] #478 (after #479) · [ ] #261 (after #502)
+- [x] C1 — shipped elsewhere · [x] C2 · [x] C3 · [x] C4 (#311 #312) · [x] C5 · [x] C6
+- [x] C7 · [x] C8 (#502) · [x] C9 · [x] C10 · [x] C11 · [x] C12 — shipped elsewhere
+- [x] #478 (after #479) · [x] #261 (after #502) — machinery; curves await the owner's corpus
 - [ ] Phase 2 — #486, solo, last
 
 ---

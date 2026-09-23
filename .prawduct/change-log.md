@@ -32,6 +32,49 @@
      original concern: no version is pre-bumped, and nothing is mislabelled as
      already shipped.) -->
 
+## 2026-09-23 — Wave 1, batch 2: six more items, and the report schema moves to version 2
+
+<!-- prawduct: type=feature | scope=backlog-wave-1-batch-2 -->
+
+Five parallel delegates plus #261 after them, integrated here.
+
+- **#258: a captured drum kit is reusable across songs.** Capture records each Drum Rack's
+  pads in a machine-local library (`~/.hallucinote/kits/`, outside every repo), and
+  `load_kit(..., seed_from_library=True)` seeds a song that has none. The song's own
+  mapping always wins. `hallucinote kits list|forget`. The whole test suite writes to a
+  temporary library. Push's pad probe does not feed the library yet (#576).
+- **#311 and #312: install and mode switch.** On macOS the installer stages with Live open
+  and asks for a restart afterwards; Windows still refuses. `/ableton-mode-switch` makes
+  Live match whichever server is running, driven by a tested `switch-status` command.
+- **#220: prose that names a device must be backed by one.** `hallucinote prose-drift` and
+  every scaffolded song's build close report a device named in `build.py` prose that the
+  snapshot and DB don't carry, or automation the song lacks. It reports only, and a reasoned
+  waiver silences a legitimate mention.
+- **#292 A: declared pan is paired with the measured stereo image**, beside width. The
+  report's `SCHEMA_VERSION` moves to "2" (`width_realizations` became `image_realizations`,
+  and #502's `masking_ceiling_hz` rides the bump), so a version-1 baseline can no longer be
+  diffed. `/mix-review` and `/render-analyze` say so. Utility's pan is `Balance`, which the
+  issue's name list missed.
+- **#455: evidence retention.** `hallucinote evidence list|prune|pin|unpin` sorts every
+  mix-review run as cited, reachable, pinned or working, and prunes only working runs. A
+  run a decision cites lives in `measurements/`. The punk-fate "after" report moved there.
+- **#261: reference curves, machinery only.** `reference.py`, the generator CLI
+  (`hallucinote reference-curves`), `songs.genre` with `set_song_genre`, and
+  `MixReport.reference_curve_delta`. No curves ship until a maintainer runs the generator
+  on a licensed corpus; until then every song gets a skip naming the available genres.
+
+**Tests changed, and why none weakened.** The tour-freshness pair lock reads the before and
+after reports by explicit path; its count check became two stricter ones plus a baseline
+link check. `test_width_realization.py` was renamed to `test_image_realization.py` with every
+test kept (checked by name). The analysis-handler test compares against the report's
+current `SCHEMA_VERSION` rather than a literal `"1"`.
+
+**PENDING OWNER VETO:** the evidence retention check accepts `docs/tour.md` as a citing
+surface for the shipped example only (a caller-supplied root, not a special case).
+
+**Unverified:** #292 A's pan parameter names and centre display, queued in
+`operator-verification.md`.
+
 ## 2026-09-23 — Wave 1, batch 1: six backlog items land in parallel
 
 <!-- prawduct: type=feature | scope=backlog-wave-1-batch-1 -->

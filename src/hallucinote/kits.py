@@ -87,7 +87,7 @@ def _consult_library(
     device = Q.get_device(conn, device_id)
     if device is None:
         return rows
-    identity = kit_library.kit_identity(device)
+    identity = kit_library.kit_identity(dict(device))
     if identity is None:
         return rows
     label = name or device["display_name"] or identity

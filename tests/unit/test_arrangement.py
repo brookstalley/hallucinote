@@ -760,9 +760,11 @@ def test_the_constraint_bridge_never_touches_the_stored_layers():
     arr = _constraint_arrangement()
     inputs = arr.section_constraint_inputs()
     inputs[0].notes[0]["pitch"] = 0
+    inputs[0].notes[0]["tags"].append("touched")
     placed = arr.plan()
     assert all("track" not in n for p in placed for ns in p.layers.values() for n in ns)
     assert placed[0].layers["Lead"][0]["pitch"] == 64
+    assert placed[0].layers["Lead"][0]["tags"] == []
 
 
 def test_the_constraint_bridge_carries_each_section_s_own_bar_grid():

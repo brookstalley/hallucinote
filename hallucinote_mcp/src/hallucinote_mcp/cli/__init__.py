@@ -35,6 +35,10 @@ def main(argv: list[str] | None = None) -> int:
         from .preflight import run_preflight
 
         return run_preflight(rest)
+    if command == "switch-status":
+        from .switch_status import run_switch_status
+
+        return run_switch_status(rest)
     if command == "install-remote-script":
         from .install import run_install_remote_script
 
@@ -83,6 +87,7 @@ def _print_help(out=None) -> None:
         "Commands:\n"
         "  serve                  Start the FastMCP server (used by .mcp.json)\n"
         "  preflight              Print install / uninstall detection report (JSON)\n"
+        "  switch-status          Which checkout serves Live, and does the Remote Script match it (JSON)\n"
         "  install-remote-script  Atomically vendor the Remote Script into Live's User Library\n"
         "  install-analyzer       Atomically install HallucinoteAnalyzer.amxd\n"
         "  uninstall-remote-script  Remove the vendored Remote Script\n"

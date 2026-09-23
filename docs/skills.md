@@ -27,6 +27,7 @@ are the same.)
 | Skill | What it does |
 |---|---|
 | `/hallucinote:ableton-mcp-install` | Install the Ableton Remote Script into Live's User Library (the one thing the plugin can't do for you — the MCP **server** itself comes from the plugin). Run once at setup, or after a Python/Ableton update. |
+| `/hallucinote:ableton-mode-switch` | Make Live match whichever server is running now — the crossing between a dev checkout and a stable/music one (or any two checkouts). Names the checkout and branch serving Live, re-vendors the Remote Script only if it differs, and hands you the Live restart and `/mcp` reconnect. Use after switching `--plugin-dir`, or when a push/pull hits a version mismatch. |
 | `/hallucinote:ableton-mcp-uninstall` | Cleanly remove the Remote Script and the `hallucinote-mcp` entry. |
 
 ## Compose & author

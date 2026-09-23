@@ -15,7 +15,12 @@ import pytest
 import soundfile as sf
 
 from hallucinote.assets import derive
-from hallucinote.assets.derived import DerivedRecord, address, canonical_json, sha256_file
+from hallucinote.assets.derived import (
+    DerivedRecord,
+    address,
+    canonical_json,
+    sha256_file,
+)
 from hallucinote.assets.transforms_spectral import carve, vocode
 from hallucinote.assets.types import Source, Transform
 from hallucinote.audio.io import load_capture

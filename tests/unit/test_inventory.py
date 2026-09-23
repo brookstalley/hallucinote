@@ -15,7 +15,6 @@ import pytest
 
 from hallucinote import inventory as INV
 
-
 # --- fakes ------------------------------------------------------------------
 
 

@@ -67,7 +67,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 
-
 MATRIX_RESOURCE_URI = "ableton://reference/node-feature-matrix"
 
 # The Live version the ``static`` verdicts were probed against. Device-specific

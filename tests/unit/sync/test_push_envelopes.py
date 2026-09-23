@@ -838,7 +838,8 @@ def test_envelope_hosts_by_clip_maps_each_host_to_its_envelope_ids(
     arrangement planner routes by), values are the envelope ids (what the
     clips phase re-emits)."""
     from hallucinote.sync.push.envelopes import (
-        envelope_hosting_clip_ids, envelope_hosts_by_clip,
+        envelope_hosting_clip_ids,
+        envelope_hosts_by_clip,
     )
     vol = M.create_envelope(
         conn, song_id=song, target_kind="mixer_volume", target_track_id=linked_track,
@@ -1655,8 +1656,8 @@ def test_route_for_host_kind_covers_every_track_kind():
     encodings can no longer drift apart unnoticed. Routing and eligibility stay
     separate policies; only the vocabulary is shared.
     """
-    from hallucinote.sync.push.envelopes import _route_for_host_kind
     from hallucinote.db.mutations import TRACK_KINDS
+    from hallucinote.sync.push.envelopes import _route_for_host_kind
 
     unrouted = {k for k in TRACK_KINDS if _route_for_host_kind(k) == "unroutable"}
     assert not unrouted, (

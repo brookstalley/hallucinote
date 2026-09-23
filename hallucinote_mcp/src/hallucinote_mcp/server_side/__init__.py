@@ -34,5 +34,4 @@ from __future__ import annotations
 # server-side actions. Order-independent (actions depend only on schema types).
 from . import analysis_actions as analysis_actions  # noqa: F401
 
-
 __all__ = ["analysis_actions"]

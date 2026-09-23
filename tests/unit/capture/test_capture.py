@@ -7,8 +7,12 @@ import pytest
 
 from hallucinote.capture import (
     SNAPSHOT_SCHEMA_VERSION,
-    capture_plan, compile_snapshot, inject_browser_paths,
-    migrate_snapshot, preserve_browser_paths, replay_capture,
+    capture_plan,
+    compile_snapshot,
+    inject_browser_paths,
+    migrate_snapshot,
+    preserve_browser_paths,
+    replay_capture,
     snapshot_needs_migration,
 )
 from hallucinote.db import events as E, init_db, queries as Q

@@ -57,8 +57,9 @@ never decides whether a recall *should* be there.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Sequence
+from typing import Any
 
 NoteDict = dict[str, Any]
 Triple = tuple[float, int, float]  # (start_beats, pitch, duration_beats)
@@ -570,7 +571,7 @@ def _match_at_alignment(
 
     # --- tier 1: composed scale time map ------------------------------------
     # Collected once so the free-duration tier re-probes exactly the same candidates.
-    scale_probes: list[tuple[str, "int | None", list[Triple], float]] = []
+    scale_probes: list[tuple[str, int | None, list[Triple], float]] = []
     for (plabel, rdelta, mapped, cpat, cdelta) in transpose_maps + invert_maps:
         for f in _scale_candidates(placed, cpat, delta=cdelta):
             if f > 0:

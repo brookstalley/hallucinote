@@ -21,7 +21,6 @@ from __future__ import annotations
 import fnmatch
 import re
 
-
 # Browser roots accepted by ``ableton_device(action='load', preset_query=...)``.
 # MUST agree with the MCP server's ``hallucinote_mcp.actions.browser._ROOTS``
 # enum — the lock-test in tests/unit/sync/test_compat.py

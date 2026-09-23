@@ -10,9 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from hallucinote.db import init_db
-from hallucinote.db import mutations as M
-from hallucinote.db import queries as Q
+from hallucinote.db import init_db, mutations as M, queries as Q
 
 
 @pytest.fixture

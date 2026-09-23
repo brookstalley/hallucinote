@@ -46,13 +46,18 @@ layer never depends on the higher ``audio`` layer. Pure stdlib — no numpy.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:  # avoid a runtime cycle — the adapter lives on the arrangement
     from hallucinote.arrangement import Arrangement, Motif
 
-from hallucinote.recurrence.economy import MotivicEconomy, economy_finding, summarize_economy
+from hallucinote.recurrence.economy import (
+    MotivicEconomy,
+    economy_finding,
+    summarize_economy,
+)
 from hallucinote.recurrence.match import match_all_in_layer
 
 NoteDict = dict[str, Any]
@@ -260,7 +265,7 @@ class SectionRecurrenceInput:
     start_beat: float = 0.0
 
 
-def _registry_pairs(motifs: "Mapping[str, Motif]") -> list[tuple[str, list[NoteDict]]]:
+def _registry_pairs(motifs: Mapping[str, Motif]) -> list[tuple[str, list[NoteDict]]]:
     """The (name, notes) query set, registration order preserved (so the FIRST
     section a motif appears in is its home, used for the economy home-exclusion)."""
     return [(name, list(m.notes)) for name, m in motifs.items()]
@@ -268,7 +273,7 @@ def _registry_pairs(motifs: "Mapping[str, Motif]") -> list[tuple[str, list[NoteD
 
 def analyze_recurrence(
     sections: Sequence[SectionRecurrenceInput],
-    motifs: "Mapping[str, Motif]",
+    motifs: Mapping[str, Motif],
     *,
     song_slug: str,
     min_coverage: float = DEFAULT_MIN_RECALL_COVERAGE,
@@ -349,7 +354,7 @@ def analyze_recurrence(
 
 
 def analyze_arrangement(
-    arr: "Arrangement",
+    arr: Arrangement,
     *,
     song_slug: str,
     min_coverage: float = DEFAULT_MIN_RECALL_COVERAGE,

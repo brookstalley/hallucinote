@@ -66,9 +66,10 @@ import os
 import sqlite3
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from hallucinote.analyzer_identity import is_analyzer_device
 from hallucinote.capture import (
@@ -85,7 +86,6 @@ from .push.devices import (
     build_device_load_args,
     occupied_slots,
 )
-
 
 JOURNAL_VERSION = 2
 # Deliberately NOT added to a song's .gitignore. A journal exists only between

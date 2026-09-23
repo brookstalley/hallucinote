@@ -19,7 +19,6 @@ from typing import Any
 
 from ..dispatcher import LiveContext
 
-
 # Returns have the same mixer layout as tracks minus ``arm``.
 _RETURN_PROPERTIES: dict[str, tuple[tuple[str, ...], tuple[float, float] | None]] = {
     "volume":  (("mixer_device", "volume", "value"),  (0.0, 1.0)),

@@ -22,8 +22,8 @@ from hallucinote.audio.alignment import (
     trim_to_common_length,
 )
 from hallucinote.audio.io import CaptureSet, Surface
-from hallucinote.audio.section import TempoSegment
 from hallucinote.audio.reverb import REVERB_TOLERANCE_FLOOR_S, measure_return_rt60
+from hallucinote.audio.section import TempoSegment
 from tests.unit.audio import fixtures
 
 SR = fixtures.SAMPLE_RATE

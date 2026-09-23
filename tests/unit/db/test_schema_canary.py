@@ -16,12 +16,11 @@ import sqlite3
 
 import pytest
 
-from hallucinote.db import connection as conn_mod
-from hallucinote.db import init_db
+from hallucinote.db import connection as conn_mod, init_db
 from hallucinote.db.mutations.tracks import (
-    OUTPUT_ROUTING_KINDS,
     INPUT_ROUTING_KINDS,
     MONITORING_STATES,
+    OUTPUT_ROUTING_KINDS,
 )
 from hallucinote.sync import routing_names
 

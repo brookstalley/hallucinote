@@ -13,7 +13,7 @@ from hallucinote.db.connection import transaction
 from ._core import PushPlan
 from .arrangement import plan_push_arrangement, plan_push_cue_points
 from .clips import plan_push_clips
-from .devices import plan_push_devices, plan_push_device_sidechain
+from .devices import plan_push_device_sidechain, plan_push_devices
 from .envelopes import plan_push_envelopes
 from .mix import plan_push_mix
 from .perform import (
@@ -25,7 +25,6 @@ from .routing import plan_push_routing
 from .scenes import plan_push_scenes
 from .tempo import plan_push_tempo_map, plan_push_time_signature_map
 from .tracks import plan_push_song_returns, plan_push_song_tracks
-
 
 # PSH-ARRPROBE: the arrangement probe map is either an already-materialized
 # ``{track_index: [clip, ...]}`` dict (tests / non-execute callers) or a

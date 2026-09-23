@@ -41,9 +41,10 @@ from __future__ import annotations
 import json
 import socket
 import sys
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from hallucinote.preset_query import BROWSER_ROOTS, MIN_WALK_DEPTH, resolve_query
 

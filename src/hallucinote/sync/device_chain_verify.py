@@ -22,14 +22,14 @@ from __future__ import annotations
 
 import sqlite3
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 from hallucinote.analyzer_identity import is_analyzer_device
 from hallucinote.db import queries as Q
 
 from .push.probe import linked_device_parents
-
 
 # Per-parent verdicts.
 CHAIN_FAITHFUL = "faithful"

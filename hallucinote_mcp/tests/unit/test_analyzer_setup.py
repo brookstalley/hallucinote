@@ -17,7 +17,6 @@ from hallucinote_mcp.analyzer.setup import (
     track_id_for_surface,
 )
 
-
 # --- minimal Live fakes (mirrors test_actions_device.py's surface) ---
 
 
@@ -155,7 +154,7 @@ class _FakeBrowser:
     drums) doesn't include ``user_library``.
     """
 
-    def __init__(self, song: "_FakeSong", *, item_name: str = ANALYZER_DEVICE_NAME):
+    def __init__(self, song: _FakeSong, *, item_name: str = ANALYZER_DEVICE_NAME):
         self._song = song
         # Build the user_library subtree that mirrors the install layout.
         self.user_library = _FakeBrowserRoot("User Library")
@@ -194,7 +193,7 @@ class _FakeBrowser:
 
 
 class _FakeApplication:
-    def __init__(self, song: "_FakeSong"):
+    def __init__(self, song: _FakeSong):
         self.browser = _FakeBrowser(song)
 
 

@@ -7,7 +7,6 @@ from hallucinote.db import queries as Q
 
 from ._core import PushPlan, ToolCall
 
-
 # Wave M-2 collapsed the per-property mixer surface to a single
 # ableton_track(action='set_property', property=..., value=...) emitter. No
 # more dict of tool-name lookups; all 6 properties go through the same shape.

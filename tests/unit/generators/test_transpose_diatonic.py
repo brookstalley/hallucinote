@@ -6,8 +6,7 @@ shifts scale DEGREES within a declared (key, mode), preserving harmonic function
 from __future__ import annotations
 
 import pytest
-from hypothesis import given
-from hypothesis import strategies as st
+from hypothesis import given, strategies as st
 
 from hallucinote.generators.variations import transpose, transpose_diatonic
 from hallucinote.theory.model import mode

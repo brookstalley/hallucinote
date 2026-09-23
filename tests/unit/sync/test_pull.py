@@ -14,7 +14,6 @@ from hallucinote.db import init_db, mutations as M, queries as Q
 from hallucinote.paths import resolve_audio_path
 from hallucinote.sync import pull
 
-
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
@@ -2875,9 +2874,10 @@ def test_apply_device_parameters_property_round_trip(entries):
     - range != [0,1] -> value_raw = the raw value, value_normalized NULL
     - range == [0,1] -> value_normalized within ``_FLOAT_EPS``, value_raw NULL
     """
-    from hallucinote.db import init_db
-    import tempfile
     import os
+    import tempfile
+
+    from hallucinote.db import init_db
     fd, path = tempfile.mkstemp(suffix=".db")
     os.close(fd)
     try:
@@ -5100,6 +5100,7 @@ def test_skill_allowed_tools_cover_every_planner_emitted_tool(
     every planner emits its full set of probes.
     """
     from pathlib import Path
+
     from hallucinote.sync import pull_cli
 
     tid = M.create_track(conn, song_id=song, track_index=1, name="Drums")

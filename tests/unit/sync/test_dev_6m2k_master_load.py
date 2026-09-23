@@ -30,7 +30,6 @@ import pytest
 from hallucinote.db import init_db, mutations as M
 from hallucinote.sync import push, push_execute
 
-
 # ---------------------------------------------------------------------------
 # Fixtures (self-contained — do not depend on test_push_devices.py)
 # ---------------------------------------------------------------------------

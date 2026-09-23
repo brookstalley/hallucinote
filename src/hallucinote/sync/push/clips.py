@@ -11,7 +11,6 @@ from hallucinote.paths import resolve_audio_path, same_file_path, song_dir_for_c
 from ._core import PushPlan, ToolCall, _notes_for_mcp
 from .envelopes import plan_push_envelopes_for_clip
 
-
 # The authored conform surface: DB column -> the `ableton_clip(set_property)`
 # property that writes it. Gain, transpose, warp and markers are what turn a
 # raw file into a sample that sits in the song, so they are authorship and
@@ -245,8 +244,7 @@ def resolve_reversed_sample(
     # to import soundfile and numpy to plan notes.
     import soundfile as sf
 
-    from hallucinote.assets import derived as derived_cache
-    from hallucinote.assets import store, transforms
+    from hallucinote.assets import derived as derived_cache, store, transforms
     from hallucinote.assets.types import Source
 
     try:

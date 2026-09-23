@@ -18,7 +18,6 @@ from ..dispatcher import LiveContext
 from ._routing import resolve_routing_write, routing_surface_fields
 from .display_value import display_number_for, resolve_continuous_write
 
-
 # Per-property metadata: (path-from-track, value-bounds-or-None, type-coercer)
 #
 # The path tuple walks attribute-by-attribute from the Track object to the

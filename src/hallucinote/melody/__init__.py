@@ -29,12 +29,11 @@ from hallucinote.melody.contour import (
     gradient_stdev,
 )
 from hallucinote.melody.economy import repetition_coverage
-from hallucinote.melody.segmentation import (
-    per_phrase_contours,
-    phrase_boundaries,
-    phrase_segments,
+from hallucinote.melody.harmony_fit import (
+    HarmonyFit,
+    analyze_harmony_fit,
+    classify_tone,
 )
-from hallucinote.melody.harmony_fit import HarmonyFit, analyze_harmony_fit, classify_tone
 from hallucinote.melody.intervals import (
     ambitus,
     melodic_intervals,
@@ -58,6 +57,11 @@ from hallucinote.melody.profile import (
     Appetite,
     ContourIntent,
     MelodicProfile,
+)
+from hallucinote.melody.segmentation import (
+    per_phrase_contours,
+    phrase_boundaries,
+    phrase_segments,
 )
 
 __all__ = [

@@ -23,7 +23,7 @@ manifest's surface id; the capture is read through ``audio/io.py`` as it is.
 from __future__ import annotations
 
 import sqlite3
-from typing import Mapping, Sequence
+from collections.abc import Mapping, Sequence
 
 import numpy as np
 

@@ -6,23 +6,21 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
+from hallucinote.db import mutations as M, queries as Q
 from hallucinote.return_naming import normalize_live_return_name
 
-from hallucinote.db import mutations as M, queries as Q
-
 from ..routing_names import (
-    OUTPUT_DISPLAY_NAME_KIND,
     INPUT_DISPLAY_NAME_KIND,
-    OUTPUT_DEFAULT_KIND,
     MONITOR_DEFAULT,
+    OUTPUT_DEFAULT_KIND,
+    OUTPUT_DISPLAY_NAME_KIND,
 )
-
 from ._core import (
+    ApplyResult,
     PullCall,
     PullPlan,
-    ApplyResult,
-    _floats_differ,
     _bool_db,
+    _floats_differ,
     _ints_differ,
     _parse_signature,
 )

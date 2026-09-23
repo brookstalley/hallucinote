@@ -19,7 +19,6 @@ displayed BPM" convention surfaces).
 """
 from __future__ import annotations
 
-
 # Pulse name -> duration in quarter notes. Standard Western notation.
 # (dotted-X = 1.5x base; triplet-X = base / 1.5 i.e. 2/3 of base).
 _PULSE_TO_QUARTER: dict[str, float] = {

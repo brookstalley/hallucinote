@@ -24,7 +24,6 @@ from hallucinote_mcp.dispatcher import dispatch
 from hallucinote_mcp.testing import isolated_actions
 from hallucinote_mcp.wire import Request
 
-
 # ---------- Fakes ----------
 
 

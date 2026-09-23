@@ -36,8 +36,8 @@ MIDI convention throughout: pitch number ``= 12 * (octave + 1) + pitch_class``
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Sequence
 
 from hallucinote.generators.primitives import chord_tones
 
@@ -233,7 +233,7 @@ class Chord:
     # -- constructors ------------------------------------------------------
 
     @classmethod
-    def parse(cls, symbol: str, *, label: str | None = None) -> "Chord":
+    def parse(cls, symbol: str, *, label: str | None = None) -> Chord:
         """Parse a chord symbol (``"Em7"``, ``"F"``, ``"E5"``, ``"Em/C#"``).
 
         Pure symbol arithmetic — no key context, no guessing. Raises loudly on an
@@ -272,7 +272,7 @@ class Chord:
         bass_pc: int | None = None,
         split: Sequence[int] = (),
         label: str | None = None,
-    ) -> "Chord":
+    ) -> Chord:
         """Explicit constructor — root pitch-class + a named-or-raw quality."""
         if isinstance(quality, str):
             if quality not in QUALITIES:
@@ -292,7 +292,7 @@ class Chord:
         )
 
     @classmethod
-    def split_chord(cls, a: "Chord", b: "Chord", *, label: str | None = None) -> "Chord":
+    def split_chord(cls, a: Chord, b: Chord, *, label: str | None = None) -> Chord:
         """The polymodal "both-at-once" sonority: ONE chord containing both
         ``a`` and ``b``'s pitch classes (e.g. an Em carrying both F# *and* F).
 
@@ -425,7 +425,7 @@ class Progression:
         *,
         beats_per_chord: float | None = None,
         functional: bool = False,
-    ) -> "Progression":
+    ) -> Progression:
         """Author a progression from a compact spec.
 
         ``spec`` is a list of either bare symbols (even harmonic rhythm — pass
@@ -492,7 +492,7 @@ class Progression:
                 break
         return current.chord
 
-    def tiled(self, length_beats: float) -> "Progression":
+    def tiled(self, length_beats: float) -> Progression:
         """Repeat the cycle to explicitly cover ``[0, length_beats)``.
 
         A convenience that materializes the cyclic timeline into concrete
@@ -514,7 +514,7 @@ class Progression:
             base += cycle
         return Progression(self.key_pc, self.mode, tuple(out), self.functional)
 
-    def slice(self, start_beat: float, length_beats: float) -> "Progression":
+    def slice(self, start_beat: float, length_beats: float) -> Progression:
         """The sub-timeline over ``[start_beat, start_beat+length_beats)``,
         rebased to 0 — how a song-level plan is sliced per section.
         """

@@ -6,7 +6,7 @@ Kept free of imports from the domain submodules (`mix`, `score`, `devices`,
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from ..geometry import (

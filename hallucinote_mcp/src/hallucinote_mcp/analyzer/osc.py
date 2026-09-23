@@ -22,7 +22,6 @@ import socket
 import struct
 from dataclasses import dataclass
 
-
 _DEFAULT_HOST = "127.0.0.1"
 
 

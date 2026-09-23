@@ -26,8 +26,9 @@ only on one with an explicit bar-1 point.
 """
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import Any, Iterable, Sequence
+from typing import Any
 
 # The meter assumed by a song that has declared none.
 DEFAULT_NUMERATOR = 4
@@ -144,7 +145,7 @@ class BarGrid:
             )
 
     @classmethod
-    def uniform(cls, per_bar: float, length_beats: float) -> "BarGrid":
+    def uniform(cls, per_bar: float, length_beats: float) -> BarGrid:
         """The single-meter grid — what a ``beats_per_bar`` scalar meant."""
         if per_bar <= 0:
             raise ValueError(f"beats per bar must be > 0, got {per_bar}")
@@ -230,7 +231,7 @@ class MeterMap:
     # -- construction ------------------------------------------------------
 
     @classmethod
-    def uniform(cls, per_bar: float = 4.0) -> "MeterMap":
+    def uniform(cls, per_bar: float = 4.0) -> MeterMap:
         """A single-meter song expressed as a one-point map.
 
         This is the bridge from the ``beats_per_bar`` scalar: 4.0 -> 4/4,
@@ -254,7 +255,7 @@ class MeterMap:
         )
 
     @classmethod
-    def from_rows(cls, rows: Sequence[Any] | None) -> "MeterMap":
+    def from_rows(cls, rows: Sequence[Any] | None) -> MeterMap:
         """Adapt ``time_signature_map`` rows — the one place DB rows become a map.
 
         Accepts anything indexable by column name (``sqlite3.Row``, a dict).
@@ -271,12 +272,12 @@ class MeterMap:
         )
 
     @classmethod
-    def parse(cls, meter: str) -> "MeterMap":
+    def parse(cls, meter: str) -> MeterMap:
         """A single-meter map from the authoring spelling — ``"7/4"``."""
         numerator, denominator = parse_meter(meter)
         return cls((MeterPoint(1.0, numerator, denominator),))
 
-    def with_point(self, point: MeterPoint) -> "MeterMap":
+    def with_point(self, point: MeterPoint) -> MeterMap:
         """This map plus ``point``. Redeclaring a bar's meter identically is a
         no-op; redeclaring it differently raises, because the composer has said
         two things about one bar and neither of us should pick."""

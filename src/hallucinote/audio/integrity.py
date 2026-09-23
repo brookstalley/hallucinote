@@ -78,8 +78,9 @@ says so, so an empty list always means "clean", never "gave up".
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Sequence, TypeVar
+from typing import TypeVar
 
 import numpy as np
 

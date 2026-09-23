@@ -38,7 +38,12 @@ inside ``src/hallucinote/``" — audio is a sibling of ``db``, ``sync``,
 """
 from __future__ import annotations
 
-from .analyze import DeclaredReverbSend, DeclaredSpeech, DeclaredWidthControl, analyze_mix
+from .analyze import (
+    DeclaredReverbSend,
+    DeclaredSpeech,
+    DeclaredWidthControl,
+    analyze_mix,
+)
 from .automation import DeclaredEnvelope
 from .codeversion import disk_signature, is_stale, loaded_signature
 from .energy import realize_energy

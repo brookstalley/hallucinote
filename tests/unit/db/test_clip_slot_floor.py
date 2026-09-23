@@ -11,8 +11,7 @@ import sqlite3
 
 import pytest
 
-from hallucinote.db import init_db
-from hallucinote.db import mutations as M
+from hallucinote.db import init_db, mutations as M
 
 
 @pytest.fixture

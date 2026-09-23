@@ -69,7 +69,7 @@ def _capture_one_packet(port: int, holder: list[bytes]) -> threading.Thread:
             try:
                 packet, _addr = sock.recvfrom(4096)
                 holder.append(packet)
-            except socket.timeout:
+            except TimeoutError:
                 pass
     t = threading.Thread(target=_run, daemon=True)
     t.start()

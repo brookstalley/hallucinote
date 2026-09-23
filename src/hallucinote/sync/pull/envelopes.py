@@ -64,14 +64,12 @@ from ..geometry import (
     _envelope_beat_range,
     _resolve_envelope_session_clip,
 )
-
 from ._core import (
+    _FLOAT_EPS,
+    ApplyResult,
     PullCall,
     PullPlan,
-    ApplyResult,
-    _FLOAT_EPS,
 )
-
 
 # Time-match tolerance for envelope diff. read_envelope samples at
 # `resolution_beats` (default 1/96 beat); a step transition can land anywhere

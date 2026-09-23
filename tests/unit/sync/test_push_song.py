@@ -23,7 +23,6 @@ import pytest
 from hallucinote.db import init_db, mutations as M, queries as Q
 from hallucinote.sync import push
 
-
 # Mirror of the apply-side dispatch table for fake-apply result synthesis.
 # When a key kind needs a link, the fake result carries the corresponding
 # index field; ack-only kinds get an empty result. Indexes are monotonic

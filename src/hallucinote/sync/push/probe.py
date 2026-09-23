@@ -11,20 +11,16 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Callable
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from hallucinote.return_naming import normalize_live_return_name
 from hallucinote.analyzer_identity import is_analyzer_device
 from hallucinote.analyzer_staleness import detect_stale_analyzer_surfaces
 from hallucinote.db import mutations as M, queries as Q
 
-
 # ---------------------------------------------------------------------------
 # Probe-and-link: bind existing Live tracks/returns to DB rows by name
 # ---------------------------------------------------------------------------
-
-
 # W18-D: detection of the "first push onto a fresh default set" case keys off
 # these exact names. They live in a neutral module because capture reads them
 # too, from the other side of the Live↔model boundary — see
@@ -34,7 +30,7 @@ from hallucinote.default_scaffold import (  # noqa: F401  (re-export)
     CANONICAL_DEFAULT_SCAFFOLD_RETURN_NAMES,
     CANONICAL_DEFAULT_SCAFFOLD_TRACK_NAMES,
 )
-
+from hallucinote.return_naming import normalize_live_return_name
 
 # ---------------------------------------------------------------------------
 # Default-scaffold cleanup (R-1.2)

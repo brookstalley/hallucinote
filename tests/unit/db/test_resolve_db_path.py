@@ -15,7 +15,6 @@ import pytest
 
 from hallucinote.db.connection import _git_current_branch, resolve_db_path
 
-
 # ---------------------------------------------------------------------------
 # resolve_db_path — explicit branch (escape hatch)
 # ---------------------------------------------------------------------------

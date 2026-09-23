@@ -28,14 +28,13 @@ from hallucinote_mcp.handlers._transport import (
     require_playhead_within,
 )
 
-
 # ---------------------------------------------------------------------------
 # Fakes
 # ---------------------------------------------------------------------------
 
 
 class FakeCue:
-    def __init__(self, song: "FakeTransportSong", time_: float, name: str = ""):
+    def __init__(self, song: FakeTransportSong, time_: float, name: str = ""):
         self._song = song
         self.time = float(time_)
         self.name = name
@@ -59,7 +58,7 @@ class FakeTransportSong:
     def __init__(
         self,
         *,
-        cues: "list[float] | None" = None,
+        cues: list[float] | None = None,
         start_position: float = 0.0,
         last_event_time: float = 512.0,
         has_toggle: bool = True,

@@ -20,8 +20,8 @@ job); this module only turns beats into sample bounds.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Sequence
 
 import numpy as np
 
@@ -88,8 +88,8 @@ class _SpanIntegral:
 def _integrate_span(
     start_beat: float,
     stop_beat: float,
-    tempo_segments: "Sequence[TempoSegment]",
-) -> "_SpanIntegral | None":
+    tempo_segments: Sequence[TempoSegment],
+) -> _SpanIntegral | None:
     """Integrate seconds-per-beat across ``[start_beat, stop_beat]``.
 
     ``None`` when the span is non-positive. The single beats→seconds integrator
@@ -170,7 +170,7 @@ def _integrate_span(
 def declared_span_seconds(
     start_beat: float,
     stop_beat: float,
-    tempo_segments: "Sequence[TempoSegment]",
+    tempo_segments: Sequence[TempoSegment],
 ) -> float | None:
     """Wall-clock seconds a declared beat span SHOULD take, or ``None``.
 
@@ -292,7 +292,7 @@ class BeatSampleMap:
         capture_start_beat: float,
         capture_stop_beat: float,
         n_samples: int,
-        tempo_segments: "Sequence[TempoSegment]" = (),
+        tempo_segments: Sequence[TempoSegment] = (),
     ) -> None:
         self.start_beat = capture_start_beat
         self.stop_beat = capture_stop_beat
@@ -365,7 +365,7 @@ def intersect_window(
     n_samples: int,
     capture_start_beat: float,
     capture_stop_beat: float,
-    beat_map: "BeatSampleMap | None" = None,
+    beat_map: BeatSampleMap | None = None,
 ) -> WindowSlice:
     """Map a beat-domain section window onto sample bounds in the capture.
 

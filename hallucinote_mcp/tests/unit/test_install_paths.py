@@ -13,9 +13,9 @@ import pytest
 from hallucinote_mcp import install_paths
 from hallucinote_mcp.install_paths import (
     ANALYZER_AMXD_FILENAME,
-    MCPConfigEntry,
     REMOTE_SCRIPT_EXCLUDE_DIRS_ANY,
     REMOTE_SCRIPT_EXCLUDE_TOP_LEVEL_FILES,
+    MCPConfigEntry,
     analyzer_amxd_source_path,
     analyzer_install_dir,
     analyzer_install_target,
@@ -37,7 +37,6 @@ from hallucinote_mcp.install_paths import (
     remote_script_stub_text,
     uv_runtime,
 )
-
 
 # --- shared fixtures ------------------------------------------------------
 

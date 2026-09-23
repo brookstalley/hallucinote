@@ -7,8 +7,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from hallucinote.assets import derived as D
-from hallucinote.assets import recipes as R
+from hallucinote.assets import derived as D, recipes as R
 from hallucinote.assets.transforms import normalize, reverse, trim
 from hallucinote.assets.types import Source
 from tests.unit.audio.fixtures import SAMPLE_RATE, sine

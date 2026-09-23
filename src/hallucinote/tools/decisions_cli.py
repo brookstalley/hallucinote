@@ -31,7 +31,6 @@ import sys
 from pathlib import Path
 from typing import Any
 
-
 from hallucinote.db import queries as Q
 from hallucinote.db.connection import init_db
 

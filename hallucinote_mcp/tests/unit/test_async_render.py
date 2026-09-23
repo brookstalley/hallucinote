@@ -19,7 +19,6 @@ from hallucinote_mcp.handlers.render import (
     render_status_handler,
 )
 
-
 # ---- Live seam -------------------------------------------------------
 
 

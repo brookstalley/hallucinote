@@ -44,9 +44,10 @@ import hashlib
 import json
 import logging
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from ..db import queries as Q
 from ..paths import SONG_DIR_IGNORED_FILES, self_ignore_files
@@ -100,7 +101,7 @@ class ScopedPushResult:
         }
 
 
-def format_summary(result: "ScopedPushResult") -> str:
+def format_summary(result: ScopedPushResult) -> str:
     """One-page stdout summary for the CLI — counts + a JSON block, never notes."""
     c = result.to_summary()["counts"]
     head = (

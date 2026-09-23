@@ -11,16 +11,15 @@ from hallucinote.db import mutations as M, queries as Q
 from hallucinote.paths import audio_file_ref, same_audio_file, song_dir_for_conn
 
 from ._core import (
+    ApplyResult,
     PullCall,
     PullPlan,
-    ApplyResult,
     _beats_to_position_bar,
     _bool_db,
     _floats_differ,
     _ints_differ,
     _raw_values_match,
 )
-
 
 # ---------------------------------------------------------------------------
 # Audio-clip ingest: the path form, and the song anchor it is measured against

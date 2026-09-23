@@ -80,10 +80,11 @@ from hallucinote.paths import (
     resolve_audio_path,
     song_dir_for_conn,
 )
-from hallucinote.preset_query import BROWSER_ROOTS as _VALID_BROWSER_ROOTS
-from hallucinote.preset_query import SEARCH_MODES as _VALID_MATCH_MODES
+from hallucinote.preset_query import (
+    BROWSER_ROOTS as _VALID_BROWSER_ROOTS,
+    SEARCH_MODES as _VALID_MATCH_MODES,
+)
 from hallucinote.workspace import resolve_song_dir
-
 
 # The matcher's own defaults, named once. Importing the ENUM but restating
 # the DEFAULTS would leave the gate half-anchored to the loader — the same

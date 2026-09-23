@@ -28,9 +28,10 @@ from __future__ import annotations
 import dataclasses
 import json
 from collections import Counter
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Mapping, Sequence
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     # Type-only: this module stays numpy-free at runtime (arrays arrive
@@ -40,17 +41,27 @@ if TYPE_CHECKING:
 from ..features.types import Segment
 from ..paths import portable_path
 from .alignment import CaptureSpan, measure_capture_span, trim_to_common_length
-from .compare import diff_reports, ensure_comparable, resolve_baseline
 from .attribution import (
     band_attribution,
     find_master_overshoots,
     master_bus_attribution,
 )
+from .automation import DeclaredEnvelope, verify_envelope_realization
+from .compare import diff_reports, ensure_comparable, resolve_baseline
+from .cross_rhythm import (
+    analyze_cross_rhythm_window,
+    analyze_phasing_window,
+    analyze_polymeter_window,
+)
+from .density import section_onset_density
+from .energy import LOUDNESS, ONSET_DENSITY, SPECTRAL_CENTROID, realize_energy
+from .imaging import measure_imaging
+from .integrity import SurfaceIntegrity, measure_integrity
+from .intelligibility import measure_intelligibility, sum_bed
 from .io import CaptureSet, Surface, load_capture
 from .levels import apply_stem_gains, live_fader_db
 from .loudness import MIN_LOUDNESS_DURATION_S, measure_loudness
-from .imaging import measure_imaging
-from .integrity import SurfaceIntegrity, measure_integrity
+from .masking import analyze_masking_window
 from .onsets import detect_onset_samples, to_mono
 from .phase import PhaseRelation, measure_phase_relations
 from .reconcile import (
@@ -58,21 +69,9 @@ from .reconcile import (
     master_is_not_stem_sum,
     reconcile_stem_sum,
 )
-from .stereo import measure_stereo
-from .timbre import measure_timbre
-from .cross_rhythm import (
-    analyze_cross_rhythm_window,
-    analyze_phasing_window,
-    analyze_polymeter_window,
-)
-from .automation import DeclaredEnvelope, verify_envelope_realization
-from .density import section_onset_density
-from .energy import LOUDNESS, ONSET_DENSITY, SPECTRAL_CENTROID, realize_energy
-from .intelligibility import measure_intelligibility, sum_bed
-from .masking import analyze_masking_window
 from .report import (
-    SCHEMA_VERSION,
     _MEASUREMENT_BASIS,
+    SCHEMA_VERSION,
     EnergyRealization,
     EnvelopeVerification,
     Finding,
@@ -98,9 +97,10 @@ from .section import (
     intersect_window,
     slice_audio,
 )
+from .stereo import measure_stereo
+from .timbre import measure_timbre
 from .timing import analyze_timing_window
 from .transients import analyze_transients_window
-
 
 # Product reporting floor for masking — pairs/bed below this masked fraction are
 # noise, not signal, and are dropped from the report (the DSP itself returns the
@@ -226,7 +226,7 @@ def analyze_mix(
     analyze_transients: bool = False,
     analyze_imaging: bool = False,
     analyze_integrity: bool = False,
-    stem_gains: "Mapping[str, float] | None" = None,
+    stem_gains: Mapping[str, float] | None = None,
     master_fader_volume: float | None = None,
     master_fader_source: str | None = None,
     master_fader_verified: bool = False,
@@ -751,7 +751,7 @@ def _run_reverb_verifications(
     returns_by_id = {r.track_id: r for r in capture.returns}
 
     # Group declared sends by target return, preserving first-seen order.
-    by_return: "dict[str, list[DeclaredReverbSend]]" = {}
+    by_return: dict[str, list[DeclaredReverbSend]] = {}
     for send in declared_sends:
         by_return.setdefault(send.wet_return_track_id, []).append(send)
 
@@ -1166,7 +1166,7 @@ def _measure_window_intelligibility(
 def _realize_energy(
     declared_energy: Sequence[SectionEnergy],
     per_section: Sequence[SectionMetrics],
-) -> tuple["EnergyRealization | None", list[dict]]:
+) -> tuple[EnergyRealization | None, list[dict]]:
     """Build the energy-realization read from the declared curve + measured
     per-section correlates (ARR-7M3D).
 
@@ -1189,9 +1189,9 @@ def _realize_energy(
             ),
         }]
 
-    loudness_by_beat: dict[float, "float | None"] = {}
-    density_by_beat: dict[float, "float | None"] = {}
-    centroid_by_beat: dict[float, "float | None"] = {}
+    loudness_by_beat: dict[float, float | None] = {}
+    density_by_beat: dict[float, float | None] = {}
+    centroid_by_beat: dict[float, float | None] = {}
     for sm in per_section:
         loudness_by_beat[sm.start_beat] = sm.master.loudness.lufs_s_median
         density_by_beat[sm.start_beat] = sm.onset_density
@@ -1251,7 +1251,7 @@ def _window_grid_geometry(
 
 
 def _all_window_timing(
-    sliced_stems: list[tuple[str, "np.ndarray"]],
+    sliced_stems: list[tuple[str, np.ndarray]],
     capture: CaptureSet,
     start_beat: float,
     bpm: float,
@@ -1273,11 +1273,11 @@ def _all_window_timing(
 
 
 def _measure_window_cross_rhythm(
-    sliced_stems: list[tuple[str, "np.ndarray"]],
+    sliced_stems: list[tuple[str, np.ndarray]],
     capture: CaptureSet,
     start_beat: float,
     bpm: float,
-    swing_ratios: "Mapping[str, float | None]",
+    swing_ratios: Mapping[str, float | None],
 ) -> list[PartCrossRhythm]:
     """Per-part cross-rhythm read over one section window.
 
@@ -1300,7 +1300,7 @@ def _measure_window_cross_rhythm(
 
 
 def _measure_window_phasing(
-    sliced_stems: list[tuple[str, "np.ndarray"]],
+    sliced_stems: list[tuple[str, np.ndarray]],
     capture: CaptureSet,
     start_beat: float,
     bpm: float,
@@ -1326,7 +1326,7 @@ def _measure_window_phasing(
 
 
 def _measure_window_polymeter(
-    sliced_stems: list[tuple[str, "np.ndarray"]],
+    sliced_stems: list[tuple[str, np.ndarray]],
     capture: CaptureSet,
     start_beat: float,
     bpm: float,
@@ -1398,7 +1398,7 @@ def _derive_findings(
     integrity: Sequence[SurfaceIntegrity] = (),
     phase_relations: Sequence[PhaseRelation] = (),
     capture_span: CaptureSpan | None = None,
-    sum_reconciliation: "SumReconciliation | None" = None,
+    sum_reconciliation: SumReconciliation | None = None,
 ) -> list[Finding]:
     """Translate raw metrics into structured findings.
 

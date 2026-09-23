@@ -10,7 +10,6 @@ from hallucinote_mcp.dispatcher import dispatch
 from hallucinote_mcp.testing import isolated_actions
 from hallucinote_mcp.wire import Request
 
-
 # ---------- Fakes ----------
 
 
@@ -412,8 +411,9 @@ def test_seek_then_settle_times_out_when_audio_thread_stuck():
     in real Live the main thread is free to pump events between our
     worker-thread polls.)
     """
-    from hallucinote_mcp.handlers.arrangement import _seek_and_wait_on_worker
     import pytest
+
+    from hallucinote_mcp.handlers.arrangement import _seek_and_wait_on_worker
 
     class _StuckSong:
         """Setter accepted but never acknowledged by the getter."""
@@ -820,7 +820,7 @@ class _AsyncCue:
     later read, not synchronously. Used to expose the real-Live async-
     readback race that the unit FakeSong's synchronous behavior hides."""
 
-    def __init__(self, song: "_AsyncJumpSong", time: float, name: str = ""):
+    def __init__(self, song: _AsyncJumpSong, time: float, name: str = ""):
         self.time = time
         self.name = name
         self._song = song

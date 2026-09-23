@@ -27,7 +27,6 @@ import shutil
 import subprocess
 import sys
 
-
 # Files at the package root (anchored) that must NOT be copied. The anchor
 # is load-bearing: `server.py` exists both at the package root (FastMCP-
 # dependent — Live's embedded Python can't import it) and inside

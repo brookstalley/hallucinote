@@ -18,7 +18,7 @@ from __future__ import annotations
 import pytest
 
 from hallucinote.db import init_db, mutations as M, queries as Q
-from hallucinote.sync import push, pull
+from hallucinote.sync import pull, push
 
 
 @pytest.fixture

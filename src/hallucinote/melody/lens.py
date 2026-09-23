@@ -52,8 +52,9 @@ readings, declared-profile grading, and learn-back are friction-driven follow-on
 from __future__ import annotations
 
 import statistics
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:  # avoid a runtime cycle — arrangement imports SectionMelody from here
     from hallucinote.arrangement import Arrangement
@@ -928,7 +929,7 @@ def _with_profiles(
 
 
 def analyze_arrangement(
-    arr: "Arrangement",
+    arr: Arrangement,
     *,
     song_slug: str,
     melody_layers: Sequence[str] | None = None,

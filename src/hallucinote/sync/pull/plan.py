@@ -11,29 +11,28 @@ from typing import Any
 from hallucinote.db.connection import transaction
 
 from ._core import ApplyResult
-from .mix import (
-    _apply_session_info,
-    _apply_returns_list,
-    _apply_return_info,
-    _apply_track_info,
-    _apply_track_sends,
-    _apply_track_routing,
-    _apply_track_monitor,
-)
-from .score import _apply_cue_points_list
-from .devices import (
-    _apply_devices_for_parent,
-    _apply_nested_rack_chains_for_device,
-    _apply_device_parameters_for_device,
-    _apply_device_sidechain_source,
-)
 from .clips import (
     _apply_arrangement_clips_for_track,
     _apply_session_clips_for_track,
 )
-from .notes import _apply_notes_for_clip
+from .devices import (
+    _apply_device_parameters_for_device,
+    _apply_device_sidechain_source,
+    _apply_devices_for_parent,
+    _apply_nested_rack_chains_for_device,
+)
 from .envelopes import _apply_envelope
-
+from .mix import (
+    _apply_return_info,
+    _apply_returns_list,
+    _apply_session_info,
+    _apply_track_info,
+    _apply_track_monitor,
+    _apply_track_routing,
+    _apply_track_sends,
+)
+from .notes import _apply_notes_for_clip
+from .score import _apply_cue_points_list
 
 # Dispatch table: key kind -> (handler, expects-db-id)
 _HANDLERS = {

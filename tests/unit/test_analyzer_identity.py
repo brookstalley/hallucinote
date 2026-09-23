@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import sqlite3
 
-
 from hallucinote.analyzer_identity import (
     ANALYZER_DEVICE_NAME,
     is_analyzer_device,
@@ -134,11 +133,10 @@ def test_the_sidechain_enable_hints_match_the_mcp_handler_that_owns_them():
     spelled them inline in an `or` chain; that guard broke on reformatting —
     a reflow or an anchor rename failed it without anything having diverged.
     """
+    from hallucinote.capture import SIDECHAIN_ENABLE_PARAM_HINTS as in_engine
     from hallucinote_mcp.handlers.device import (
         SIDECHAIN_ENABLE_PARAM_HINTS as in_mcp,
     )
-
-    from hallucinote.capture import SIDECHAIN_ENABLE_PARAM_HINTS as in_engine
 
     assert set(in_mcp) == set(in_engine), (
         "the engine's sidechain-enable hints and the MCP handler's have "

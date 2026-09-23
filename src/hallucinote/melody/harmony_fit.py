@@ -15,8 +15,9 @@ bebop head and a modal riff are not "wrong" here. Stdlib only; reports, never ed
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Literal, Sequence
+from typing import Any, Literal
 
 from hallucinote.meter import STRONG_BEAT_TOLERANCE, BarGrid
 from hallucinote.theory.model import Progression

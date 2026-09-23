@@ -33,7 +33,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-
 _EVIDENCE_PATH = Path(".prawduct/.test-evidence.json")
 
 

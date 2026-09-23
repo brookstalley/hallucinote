@@ -25,9 +25,9 @@ from __future__ import annotations
 
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable
-
+from typing import Any
 
 # Python cannot interrupt a Live API call, so neither "done" nor "failed" is
 # true yet. The executor must not read that as success (the write has not

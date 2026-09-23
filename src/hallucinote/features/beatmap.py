@@ -15,8 +15,8 @@ integral. This module only anchors them to a placement and a sample rate.
 """
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Callable, Sequence
 
 from hallucinote.audio.section import BeatSampleMap, TempoSegment, declared_span_seconds
 

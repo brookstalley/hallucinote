@@ -43,8 +43,8 @@ import sqlite3
 from hallucinote.db import queries as Q
 
 from ..routing_names import (
-    OUTPUT_KIND_DISPLAY_NAME as _OUTPUT_KIND_DISPLAY_NAME,
     INPUT_KIND_DISPLAY_NAME as _INPUT_KIND_DISPLAY_NAME,
+    OUTPUT_KIND_DISPLAY_NAME as _OUTPUT_KIND_DISPLAY_NAME,
 )
 from ._core import PushPlan, ToolCall
 

@@ -14,8 +14,10 @@ from __future__ import annotations
 
 import pytest
 
-from hallucinote_mcp import schema
-from hallucinote_mcp import actions  # noqa: F401 — side-effect import populates registry
+from hallucinote_mcp import (
+    actions,  # noqa: F401 — side-effect import populates registry
+    schema,
+)
 
 
 @pytest.fixture()

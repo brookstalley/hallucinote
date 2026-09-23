@@ -26,7 +26,6 @@ from typing import Any
 
 from ..dispatcher import LiveContext
 
-
 _ROOTS = ("instruments", "audio_effects", "midi_effects", "drums", "plugins",
           "samples", "user_library", "packs", "max_for_live")
 # ``max_for_live`` is Live's own browser root (``Browser.max_for_live``) holding

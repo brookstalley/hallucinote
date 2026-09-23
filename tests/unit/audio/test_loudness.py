@@ -19,8 +19,8 @@ from hallucinote.audio.loudness import (
 from .fixtures import (
     SAMPLE_RATE,
     calibrated_pink_noise,
-    sine,
     silence,
+    sine,
 )
 
 

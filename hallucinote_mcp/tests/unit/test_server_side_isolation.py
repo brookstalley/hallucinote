@@ -24,8 +24,7 @@ from pathlib import Path
 
 import hallucinote_mcp
 import hallucinote_mcp.actions  # noqa: F401 — boot the registry side-effect
-from hallucinote_mcp import schema
-from hallucinote_mcp import _FINGERPRINT_PATHS
+from hallucinote_mcp import _FINGERPRINT_PATHS, schema
 
 PKG_ROOT = Path(hallucinote_mcp.__file__).parent
 SERVER_SIDE_PREFIX = "hallucinote_mcp.server_side"

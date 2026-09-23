@@ -12,8 +12,7 @@ import os
 
 import pytest
 
-from hallucinote_mcp import install_ops as ops
-from hallucinote_mcp import install_paths as P
+from hallucinote_mcp import install_ops as ops, install_paths as P
 from hallucinote_mcp.cli import main
 
 

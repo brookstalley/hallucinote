@@ -29,7 +29,6 @@ from __future__ import annotations
 from ..handlers import clip as clip_handlers
 from ..schema import Action, ParamSpec, register
 
-
 _LOCATION_ENUM = ("session", "arrangement")
 _KIND_ENUM = ("midi", "audio")
 # The write half of the audio conform surface. ``pitch`` and ``warp`` are the

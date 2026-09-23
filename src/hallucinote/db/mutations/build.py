@@ -31,7 +31,8 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import sqlite3
-from typing import Any, Iterator
+from collections.abc import Iterator
+from typing import Any
 
 from ._core import _current_build_session
 
@@ -53,7 +54,6 @@ from .score import (
     remove_time_signature_point,
 )
 from .tracks import _delete_track
-
 
 # Which (kind, song-scope) tables build owns + how to enumerate their ids
 # given a song_id. The order here is the deletion order; respecting FK

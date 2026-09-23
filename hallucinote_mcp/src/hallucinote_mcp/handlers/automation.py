@@ -62,13 +62,13 @@ import logging
 import math as _math
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 
 from ..dispatcher import LiveContext
 from ._transport import locate_start_position, require_playhead_within
 from .device import _resolve_device_path, validate_node_addr
-
 
 logger = logging.getLogger(__name__)
 
@@ -1942,7 +1942,7 @@ PERFORM_OUTCOME_RECORDED = "recorded"
 PERFORM_OUTCOME_UNVERIFIED = "unverified"
 
 
-def _arc_outcome(arc: "_PreparedArc") -> tuple[str, str | None]:
+def _arc_outcome(arc: _PreparedArc) -> tuple[str, str | None]:
     """What actually happened to one arc, stated rather than left to be
     derived from two fields that disagree.
 

@@ -5,9 +5,9 @@ import shutil
 import sqlite3
 import subprocess
 import threading
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator
 
 from hallucinote.workspace import resolve_song_dir
 

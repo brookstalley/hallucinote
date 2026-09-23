@@ -30,14 +30,13 @@ import re as _re
 from typing import Any
 
 from ..dispatcher import LiveContext
-from .jobs import JobRegistry, default_registry
-from ._transport import locate_start_position
 from ._arrangement_latch import (
     CLICK_BACK_TO_ARRANGEMENT,
     OVERRIDE_DESCRIPTION,
     is_overridden,
 )
-
+from ._transport import locate_start_position
+from .jobs import JobRegistry, default_registry
 
 # ---------------------------------------------------------------------------
 # info

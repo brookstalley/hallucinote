@@ -156,12 +156,12 @@ def click(
 
 
 def onsets_at_beats(
-    beat_positions: "list[float]",
+    beat_positions: list[float],
     *,
     bpm: float,
     total_beats: float,
-    onset: "np.ndarray | None" = None,
-    amplitudes: "list[float] | None" = None,
+    onset: np.ndarray | None = None,
+    amplitudes: list[float] | None = None,
     sr: int = SAMPLE_RATE,
 ) -> np.ndarray:
     """Place a transient at each beat position in a silent buffer.

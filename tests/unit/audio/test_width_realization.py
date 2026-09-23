@@ -209,8 +209,11 @@ def test_stereo_and_width_blocks_serialize_and_survive_allow_nan_false():
 
 def test_stem_without_stereo_serializes_as_null_block():
     """Hand-built fixtures and pre-stereo baselines must stay valid."""
-    from hallucinote.audio.report import LoudnessMetrics as _L
-    from hallucinote.audio.report import MixReport, StemMetrics as _S
+    from hallucinote.audio.report import (
+        LoudnessMetrics as _L,
+        MixReport,
+        StemMetrics as _S,
+    )
 
     stem = _S(
         track_id="track:1",

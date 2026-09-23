@@ -18,12 +18,13 @@ matching the dispatch path of the rest of the sync layer.
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 from hallucinote.db import queries as Q
 
-from .arrangement_compare import ClipDiff, DEFAULT_EPS_BEATS, compare_clip_notes
+from .arrangement_compare import DEFAULT_EPS_BEATS, ClipDiff, compare_clip_notes
 from .geometry import _position_bar_to_beats
 
 

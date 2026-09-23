@@ -34,8 +34,9 @@ composer; ``vary``'s deltas come from the composer. Ruler, not stamp
 """
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any
 
 from hallucinote.db import mutations as M, queries as Q
 from hallucinote.melody.lens import SectionMelody
@@ -44,9 +45,12 @@ from hallucinote.meter import MeterMap, MeterPoint, parse_meter
 from hallucinote.performance.lens import SectionPerf
 from hallucinote.recurrence.lens import SectionRecurrenceInput
 from hallucinote.theory.lint import SectionLint
-from hallucinote.theory.model import Mode, Progression
-from hallucinote.theory.model import mode as _resolve_mode
-from hallucinote.theory.model import pitch_class as _resolve_pitch_class
+from hallucinote.theory.model import (
+    Mode,
+    Progression,
+    mode as _resolve_mode,
+    pitch_class as _resolve_pitch_class,
+)
 
 NoteDict = dict[str, Any]
 Layers = dict[str, list[NoteDict]]
@@ -226,7 +230,7 @@ class Arrangement:
         never place against it."""
         return self._meter_map.beats_per_bar_at(1.0)
 
-    def meter_change(self, *, at_bar: float, meter: str) -> "Arrangement":
+    def meter_change(self, *, at_bar: float, meter: str) -> Arrangement:
         """Declare a meter point: from ``at_bar`` on, the song is in ``meter``.
 
         Returns self for chaining. Declaring one bar twice with different
@@ -270,7 +274,7 @@ class Arrangement:
         mode: str | None = None,
         progression: Progression | str | None = None,
         meter: str | None = None,
-    ) -> "Arrangement":
+    ) -> Arrangement:
         """Append a section. Returns self for chaining.
 
         ``function`` is its structural role (intro / verse / prechorus / chorus
@@ -319,7 +323,7 @@ class Arrangement:
         )
         return self
 
-    def harmonic_plan(self, progression: Progression) -> "Arrangement":
+    def harmonic_plan(self, progression: Progression) -> Arrangement:
         """Register a SONG-LEVEL harmonic plan that sections slice into via
         ``progression="inherit"`` (the lead-sheet mental model: changes first,
         sections carve their span out). 0-based from the first section's

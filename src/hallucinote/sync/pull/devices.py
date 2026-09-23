@@ -14,13 +14,12 @@ from hallucinote.capture import (
     normalize_param_value,
     param_needs_raw_channel,
 )
-
 from hallucinote.db import mutations as M, queries as Q
 
 from ._core import (
+    ApplyResult,
     PullCall,
     PullPlan,
-    ApplyResult,
     _normalized_values_match,
     _raw_values_match,
 )

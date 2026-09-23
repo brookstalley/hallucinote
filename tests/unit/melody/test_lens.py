@@ -18,7 +18,6 @@ from __future__ import annotations
 import pytest
 
 from hallucinote.arrangement import Arrangement
-from hallucinote.meter import BarGrid
 from hallucinote.melody import (
     MelodicLine,
     MelodyFinding,
@@ -33,6 +32,7 @@ from hallucinote.melody.lens import (
     _STATIC_FINDING_MIN_NOTES,
     _melodic_sequence,
 )
+from hallucinote.meter import BarGrid
 from hallucinote.theory.model import Progression
 
 

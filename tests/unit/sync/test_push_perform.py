@@ -1826,6 +1826,45 @@ def test_verify_reads_a_device_parameter_by_name_on_the_arcs_node(
     assert report.verdicts == {eid: VERIFY_DIVERGED}
 
 
+def test_verify_a_parameter_missing_from_the_device_is_unverifiable(
+    conn, song, session, linked_return,
+):
+    """The raise sites feeding `unverifiable`: a device that no longer carries
+    the arc's parameter, and a track with no send to the arc's return. Neither
+    is a divergence — nothing was read — and neither may pass as verified."""
+    chain = M.create_device_chain(conn, parent_return_id=linked_return)
+    device = M.create_device(
+        conn, chain_id=chain, position=1, kind="Reverb", display_name="Reverb",
+    )
+    M.link_db_to_ableton(
+        conn, session_id=session, db_kind="device", db_id=device,
+        ableton_index=1,
+    )
+    eid = M.create_envelope(
+        conn, song_id=song, target_kind="device_parameter",
+        target_device_id=device, parameter_path="Decay Time",
+    )
+    _two_point_ramp(conn, eid)
+    _, planned = _batch_arcs(_plan(conn, song, session))
+    live = _FakeLive(lanes={"param Pre Delay": lambda b: 0.3})  # no Decay Time
+    report, _ = _verify(planned, [_recorded(eid)], live)
+    assert report.verdicts == {eid: VERIFY_UNVERIFIABLE}
+
+
+def test_verify_a_missing_send_slot_is_unverifiable(
+    conn, song, session, linked_group, linked_return,
+):
+    eid = M.create_envelope(
+        conn, song_id=song, target_kind="send_level",
+        target_track_id=linked_group, target_send_return_id=linked_return,
+    )
+    _two_point_ramp(conn, eid)
+    _, planned = _batch_arcs(_plan(conn, song, session))
+    planned[0]["return_index"] = 9     # a return the track has no send to
+    report, _ = _verify(planned, [_recorded(eid)], _FakeLive())
+    assert report.verdicts == {eid: VERIFY_UNVERIFIABLE}
+
+
 # --- the executor and CLI plumbing ------------------------------------------
 
 

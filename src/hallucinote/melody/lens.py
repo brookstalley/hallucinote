@@ -233,9 +233,10 @@ class MelodicLine:
     shaped_reading: ShapedReading = "ungraded"
     # Per-LBDM-phrase ``(contour_shape, apex_pitch, apex_position)`` — the contour
     # facts recomputed at the PHRASE unit (research C8b), where the arch actually
-    # lives. A looping hook reads ``level`` whole-section but keeps its per-phrase
-    # shape here, and a declared contour_intent / apex_position is graded against
-    # these phrases for such a line (``_graded_phrases``). Empty tuple for a line
+    # lives. Looping hides a hook's shape from the whole-section reading (two
+    # arches read as a valley, four as ``level``) but not from these, and a
+    # declared contour_intent / apex_position is graded against these phrases for
+    # a looping line (``_graded_phrases``). Empty tuple for a line
     # that does not segment (one phrase = the whole-line ``contour_shape``).
     phrase_contours: tuple[tuple[ContourShape, int | None, float | None], ...] = ()
 

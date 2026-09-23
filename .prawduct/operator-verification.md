@@ -38,7 +38,8 @@ pending entries when `operator_verification_required: true`.
 Issue **#259**. The scenes phase now sends `ableton_scene set_tempo` and `set_signature` to
 EVERY section scene on every push of a song with sections and session clips: the tempo in
 force at the section's start, or `bpm=-1` to clear when the song never changes tempo; the
-bar-1 meter when the meter never changes (meter has no clear). **A refused write halts the
+bar-1 meter when the meter never changes (our `set_signature` action has no clear value;
+whether Live's scene meter can be cleared is untested — see the probe box). **A refused write halts the
 scenes phase before clips run**, so the first box is a precondition for every push.
 Neither write has been seen in Live. **Visual change: no.** **Fingerprint flip: NO.**
 The actions already existed.
@@ -48,6 +49,10 @@ The actions already existed.
   scene's tempo field in Live is blank (cleared by `-1`) with its meter at the bar-1
   meter. If `-1` is refused, every such push now halts before clips: revert the clear
   path before anything else.
+- [ ] **Probe the scene's enable flags first.** `ableton_probe get` on a scene for
+  `tempo_enabled` and `time_signature_enabled` (and whether each is settable). If Live
+  exposes them, clearing is a flag write, not `bpm=-1`, and the meter CAN be cleared —
+  which would retire the write-the-bar-1-meter-everywhere workaround (#574's neighbour).
 - [ ] **A section tempo change plays when launched.** A song whose chorus starts at a
   different tempo. Launch the verse, then the chorus, then the verse again. Pass = Live's
   tempo follows each launch, including back to the verse tempo (the reason every scene

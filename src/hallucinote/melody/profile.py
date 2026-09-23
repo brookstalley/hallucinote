@@ -95,9 +95,10 @@ class MelodicProfile:
         ``"bebop-head"``, ``"modal-chant"``, ``"riff-motif"``, ``"through-composed"``
         — sets defaults a human reads; never a computed key.
       ``contour_intent`` — an arch / terraced-descent / level / free PRIOR (§3.7
-        continuous, never a discrete-type target). ``None`` = unstated. A line that
-        repeats a phrase reads ``level`` as a whole, so the lens grades it per
-        phrase: the intent is met when a strict majority of its phrases realize it.
+        continuous, never a discrete-type target). ``None`` = unstated. Looping a
+        phrase hides its shape from the whole-line reading (two arches read as a
+        valley, four as ``level``), so the lens grades a looping line per phrase:
+        the intent is met when a strict majority of its phrases realize it.
       ``apex_position`` — 0..1 where the climax is intended (early / golden / final
         lift): of the line, or of each phrase when the lens grades per phrase (the
         median phrase apex is compared).

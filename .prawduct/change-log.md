@@ -32,6 +32,75 @@
      original concern: no version is pre-bumped, and nothing is mislabelled as
      already shipped.) -->
 
+## 2026-09-23 — Wave 1, batch 1: six backlog items land in parallel
+
+<!-- prawduct: type=feature | scope=backlog-wave-1-batch-1 -->
+
+Six items from the wave-1 plan were built by parallel delegates in their own worktrees and
+integrated here. The coordinator applied every change a delegate needed in a file it did
+not own.
+
+- **#502, the air band stops at what was measured.** Masking labels no longer claim
+  `air (8k-20k)`: the ceiling comes from the live `BarkMap` (15.5 kHz at 44.1/48 kHz,
+  Nyquist below ~31 kHz), and each section's report states it as `masking_ceiling_hz`.
+  The field is additive, so `SCHEMA_VERSION` does not move here; C9 owns this release's
+  one bump. `bark.bark_ceiling_hz` is the single derivation #261 will reuse.
+- **#243, sections share an envelope by span.** `replace_breakpoints_in_span` lets two
+  sections author disjoint spans of one timeline. Overlapping spans in one build raise,
+  and so does mixing a whole-timeline `replace_breakpoints` with span writes on one
+  envelope in one build, in either order, because either would be last-writer-wins. The
+  decision (one timeline per Live lane) is recorded in `project-state.yaml`.
+- **#239, songs declare constraints and the framework runs them.** New pure package
+  `hallucinote.constraint`, with `Arrangement.section_constraint_inputs()`. The context
+  carries the section's `BarGrid`, not a `beats_per_bar` number, because #566 retired that
+  scalar after the issue was written. The strong-beat rule now has one statement,
+  `meter.is_strong_offset`, which both the grid and the lens call.
+- **#499, looped phrases are graded per phrase.** A line that loops a phrase is graded
+  against its phrases, because looping hides the shape from the whole-line reading (two
+  arches read as a valley, four as level). A line "loops" when a phrase recurs (same shape,
+  same crest pitch) or the whole line reads level. A single arch that segmentation happens
+  to split is still graded whole.
+- **#478, `--verify-perform`.** An opt-in read-back that seeks the stopped transport across
+  each recorded perform arc and compares the reading with the authored curve. A
+  divergence blocks the phase and is not fingerprinted. Its premise (a stopped-transport
+  seek makes a parameter read its lane) is unproven in Live and queued in
+  `operator-verification.md`.
+- **#250 and #259.** Pull reports the arrangement loop region and does not store it.
+  Section tempo and meter are written to each section's session scene, which covers
+  session-view launches only; the arrangement and renders still play the bar-1 values.
+  Pull's `execute` path had been dropping the bar-1 signature on every run (the dict
+  shape was never parsed), and it now reads it.
+
+**Tests changed, and why none weakened.** Every change adds tests. C11 moved
+`BREAKPOINTS_REPLACED_IN_SPAN` from the smoke test's `UNEMITTED` set to NOT_YET_FOLDED
+with a payload-derived reason, which is the hand-off that guard exists to force.
+
+**Unverified:** #478's premise and #259's scene writes, both queued in
+`operator-verification.md`. A refused scene write would halt the scenes phase before
+clips run, so #259's first box gates every push.
+
+## 2026-09-23 — Wave 1, Phase 0: one mechanical lint sweep, and #243's event pre-landed
+
+<!-- prawduct: type=chore | scope=backlog-wave-1-phase-0 -->
+
+ruff now enforces `I001` (grouped, sorted imports) and `UP` (PEP 604 unions, modern
+imports) (#487). They landed as one `ruff check --fix` commit that reproduces
+byte-for-byte from its parent, listed in `.git-blame-ignore-revs`. The full `E` set stays
+off: every finding it would add is E501, and none is autofixable. Five sites where the
+rewrite would change a runtime type object carry a reasoned `noqa`. The sweep touches
+Remote Script fingerprint paths, so **a re-vendor is required** before the next Live
+session (`operator-verification.md`).
+
+A first version held the Live-vendored MCP package to a Python 3.7 lint target, on a
+docstring's word that Live 11 was supported. The README supports Live 12 only (Python
+3.11), and the package already needed 3.8, so the override was dropped and the stale
+claim removed.
+
+`BREAKPOINTS_REPLACED_IN_SPAN` was registered ahead of #243's mutator, so parallel
+branches never both append to `events.py`. The report `SCHEMA_VERSION` bump the plan
+also meant to pre-land was dropped: bumping it with no schema change would make every
+existing report un-diffable (`compare.ensure_comparable`).
+
 ## 2026-09-22 — A ramp reaches Live as a ramp (#479)
 
 <!-- prawduct: type=fix | scope=479-envelope-staircase -->

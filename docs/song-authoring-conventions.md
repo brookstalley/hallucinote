@@ -628,13 +628,13 @@ For non-4/4 sections:
 - Hand-author or compose a meter-specific primitive when the within-bar shape matters (e.g. 7/8 with grouping 2+2+3). The `odd-meter-experimental/build.py` example is a worked example for 7/8 + polyrhythm authoring.
 - `M.add_time_signature_point` remains available for a song that authors its map directly rather than through an `Arrangement`. `start_bar` is a float and rows below 1.0 are refused (bars are 1-based), but there is no ceiling and no one-row limit.
 
-> **The DB records the meter; Live shows a flat ruler.** Live 12.4's MCP has no `song_signature` automation target, so only the bar-1 row reaches Live — `plan_push_time_signature_map` pushes it and raises a push-report *alert* (not a diagnostic note) saying the rest were skipped. That alert is the one place the limit is stated: the song's meter is a property of the authored work, Live's ability to render it is a materialization detail, and the projection is where a projection loss belongs.
+> **The DB records the meter; the arrangement shows a flat ruler.** Live 12.4's MCP has no `song_signature` automation target, so only the bar-1 row reaches the arrangement — `plan_push_time_signature_map` pushes it and raises a push-report *alert* (not a diagnostic note) saying the rest were skipped there. A change that starts a section also reaches that section's session-view scene (#259, see *Section tempo and meter changes reach Live only through scenes*), which applies it when the scene is launched; the arrangement ruler is unaffected. The song's meter is a property of the authored work, Live's ability to render it is a materialization detail, and the projection is where a projection loss belongs.
 >
 > **The loss is the RULER, not the playback.** Every position the engine authors resolves through the meter map into absolute beats, which is the unit Live anchors arrangement content in — so the song plays correctly whether or not anyone tells Live about the change. What Live gets wrong is bar *numbering* and the metronome. The alert names each non-bar-1 point as `bar N -> num/den` so the operator can add them by hand if they want the ruler to match the score; that is optional and changes nothing the engine writes. (Whether a hand-added change re-times placed content has not been checked against a live set — `operator-verification.md` METER-0912.)
 >
 > **One bar ruler.** Both push and `hallucinote.arrangement` resolve every bar position through `hallucinote.meter` against the song's map. `bar_ruler="uniform"` rows are HISTORICAL — written before #566, when the arrangement accumulated bars against a single `beats_per_bar` — and the arrangement push phase still alerts on those, naming the placements affected. Re-running the song's `build.py` re-authors them against the map and the alert goes away.
 >
-> **What is still open.** `TMP-4J6Q` / #321 is the projection half — how a declared meter map actually materializes in Live (per-bar arrangement clips, or the per-scene mechanism `TMP-5K1R` proposes). It is platform-capped, not an authoring gap.
+> **What is still open.** `TMP-4J6Q` / #321 is the arrangement half — how a declared meter map materializes on the arrangement ruler (e.g. per-bar arrangement clips). The per-scene half shipped with #259 and covers session-view launches only. It is platform-capped, not an authoring gap.
 
 ---
 
@@ -672,9 +672,10 @@ ride the same send without either clobbering the other.
 Two sections writing **overlapping** spans of one envelope in one build is an error, not
 a merge, because choosing a winner is a musical decision. Spans that touch at a boundary
 beat overlap, so hand off half-open: end the earlier section's span just before the later
-one starts. Use `replace_breakpoints` only for an envelope authored as one whole gesture,
-and not on an envelope that sections already write by span in the same build: a
-whole-timeline replace overwrites their spans.
+one starts. Use `replace_breakpoints` only for an envelope authored as one whole gesture.
+Mixing the two on one envelope in one build raises, in either order, because a
+whole-timeline replace would silently erase the spans (or a span would overwrite part of
+the gesture). Author each envelope one way per build.
 
 ## Referencing a sample (audio clips)
 

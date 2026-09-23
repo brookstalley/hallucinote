@@ -34,7 +34,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from hallucinote.meter import STRONG_BEAT_TOLERANCE, BarGrid
+from hallucinote.meter import BarGrid, is_strong_offset
 
 NoteDict = dict[str, Any]
 
@@ -190,10 +190,7 @@ class ConstraintCtx:
         same one the melody lens grades with.
         """
         _, offset, length = self._locate(float(note["start_beats"]))
-        return any(
-            abs(offset - point) <= STRONG_BEAT_TOLERANCE
-            for point in (0.0, length / 2.0, length)
-        )
+        return is_strong_offset(offset, length)
 
 
 ConstraintPredicate = Callable[

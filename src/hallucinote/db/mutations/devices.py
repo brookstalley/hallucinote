@@ -22,6 +22,7 @@ from ._core import (
     _emit,
     _record_span_if_session,
     _record_touch_if_session,
+    _record_whole_if_session,
     _resolve_actor_and_request,
     _touch_song,
     _touches,
@@ -1556,7 +1557,12 @@ def replace_breakpoints(
     the build sweep; they survive because their envelope does, so the
     "nothing changed" return must still mark it or the next build deletes
     the arc it was converging.
+
+    Inside a build session it claims the WHOLE timeline, so mixing it with
+    ``replace_breakpoints_in_span`` on one envelope in one build raises in
+    either order rather than letting the later write silently win.
     """
+    _record_whole_if_session(envelope_id)
     actor, request_id = _resolve_actor_and_request(actor, request_id)
     # Idempotency check: compare incoming vs existing.
     incoming_sig = [

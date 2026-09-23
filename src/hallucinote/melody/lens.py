@@ -444,25 +444,34 @@ def _graded_phrases(
     """The phrases ``contour_intent`` / ``apex_position`` are graded against, or
     ``()`` to grade the whole line.
 
-    Phrase altitude applies when the line segments into more than one phrase AND
-    the whole line reads ``level``. Repeating a shaped phrase is what flattens a
-    line's contour to ``level`` (``segmentation``), so a level whole-line reading
-    carries no shape and the phrases are the only altitude where the declared shape
-    can be seen. A whole line that already has a net shape is graded as that shape:
-    LBDM also splits unbroken lines at their turning points (a single rising-and-
-    falling line reads as a rising fragment and a falling one), and grading those
-    fragments would invent a mismatch on a line that realizes its declaration.
+    Phrase altitude applies when the line LOOPS: at least two gradeable phrases,
+    and either a phrase recurs (the same shape cresting on the same pitch) or the
+    whole line reads ``level``. Looping is what hides the phrase shape from the
+    whole-line reading: two loops of an arch read as a valley, four as ``level``.
+    So the whole line is the wrong altitude for exactly these lines, and the only
+    altitude where the declared shape can be seen is the phrase.
+
+    A line that does not loop is graded whole. LBDM also splits unbroken lines at
+    their turning points (a single rising-and-falling line reads as a rising
+    fragment and a falling one), and those fragments neither repeat nor flatten
+    the line, so grading them would invent a mismatch on a line that realizes its
+    declaration.
 
     Phrases too short to read a shape (``insufficient-data``) neither realize nor
-    contradict a declaration, so they are left out of the count; when none remain
-    the whole line is graded."""
-    if contour_shape != "level" or not phrase_contours:
-        return ()
-    return tuple(
-        (number, shape, position)
-        for number, (shape, _apex_pitch, position) in enumerate(phrase_contours, start=1)
+    contradict a declaration, so they are left out of the count; when fewer than
+    two remain the whole line is graded."""
+    gradeable = [
+        (number, shape, apex_pitch, position)
+        for number, (shape, apex_pitch, position) in enumerate(phrase_contours, start=1)
         if shape != "insufficient-data"
-    )
+    ]
+    if len(gradeable) < 2:
+        return ()
+    signatures = [(shape, apex_pitch) for _n, shape, apex_pitch, _p in gradeable]
+    recurs = len(set(signatures)) < len(signatures)
+    if not recurs and contour_shape != "level":
+        return ()
+    return tuple((number, shape, position) for number, shape, _a, position in gradeable)
 
 
 def _phrase_agreement(

@@ -53,6 +53,7 @@ from ._core import (
     _emit,
     _record_span_if_session,
     _record_touch_if_session,
+    _record_whole_if_session,
     _require_bar_floor,
     _resolve_actor_and_request,
     _touch_clip,

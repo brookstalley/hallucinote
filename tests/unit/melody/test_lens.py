@@ -305,6 +305,25 @@ def test_phrase_looping_arch_declared_arch_grades_clean():
     assert _of(sec, "contour-intent-mismatch") == []
 
 
+def test_two_loops_of_an_arch_grade_per_phrase_though_the_line_reads_valley():
+    """The loop count that hid the defect: two arches in a row read as a valley
+    at the whole-line altitude, not ``level``, so any gate keyed on a level
+    reading grades them whole and brings back both false findings."""
+    sec = _grade(_phrases(_ARCH, _ARCH), contour_intent="arch", apex_position=0.5)
+    assert sec.lines[0].contour_shape != "arch"
+    assert _shapes(sec) == ["arch", "arch"]
+    assert _of(sec, "contour-intent-mismatch") == []
+    assert _of(sec, "apex-position-mismatch") == []
+    assert _of(sec, "aimless-line") == []
+
+
+def test_three_loops_of_an_arch_grade_per_phrase():
+    sec = _grade(_phrases(*[_ARCH] * 3), contour_intent="arch", apex_position=0.5)
+    assert _shapes(sec) == ["arch"] * 3
+    assert _of(sec, "contour-intent-mismatch") == []
+    assert _of(sec, "apex-position-mismatch") == []
+
+
 def test_phrases_that_do_not_arch_still_emit_both_findings():
     """The guard against fixing false positives by going blind: flat phrases
     against a declared arch still ask both questions, at phrase altitude."""

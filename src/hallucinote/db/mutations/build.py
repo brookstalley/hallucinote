@@ -182,7 +182,7 @@ class BuildSession:
     """State carried by `M.build_session`. Tracks touched (kind, id) pairs."""
 
     __slots__ = ("conn", "song_name", "song_id", "owner", "request_id",
-                 "touched", "spans", "_token", "_outcome")
+                 "touched", "spans", "whole", "_token", "_outcome")
 
     def __init__(
         self, conn: sqlite3.Connection, *, song_name: str, owner: str,
@@ -196,6 +196,10 @@ class BuildSession:
         # envelope id -> closed [lo, hi] spans written by
         # `replace_breakpoints_in_span` in THIS build, in write order.
         self.spans: dict[str, list[tuple[float, float]]] = {}
+        # envelope ids whose WHOLE timeline `replace_breakpoints` wrote in
+        # THIS build. A whole write and a span write on one envelope in one
+        # build collide: whichever lands second would silently win.
+        self.whole: set[str] = set()
         self._token: contextvars.Token | None = None
         self._outcome: str = "ok"
 
@@ -221,6 +225,14 @@ class BuildSession:
         is an overlap too. Spans claimed in a previous build are not seen —
         a rebuild re-authoring the same sections is the normal case.
         """
+        if envelope_id in self.whole:
+            raise ValueError(
+                f"breakpoint span [{lo}, {hi}] on envelope {envelope_id} in a "
+                "build that already replaced its whole timeline with "
+                "replace_breakpoints: the span would silently overwrite part "
+                "of that gesture. Author the envelope one way per build — "
+                "whole, or by section spans"
+            )
         claimed = self.spans.setdefault(envelope_id, [])
         for c_lo, c_hi in claimed:
             if lo <= c_hi and c_lo <= hi:
@@ -232,6 +244,27 @@ class BuildSession:
                     "earlier span ending strictly before the later one starts"
                 )
         claimed.append((lo, hi))
+
+    def record_whole(self, envelope_id: str) -> None:
+        """Claim one envelope's whole timeline for this build (the
+        ``replace_breakpoints`` side of the span guard).
+
+        Raises ValueError when span writes already claimed part of it in this
+        build: the whole replace would erase them, which is last-writer-wins
+        one layer over. Two whole replaces of one envelope stay allowed — each
+        restates the entire gesture, which is the existing contract.
+        """
+        claimed = self.spans.get(envelope_id)
+        if claimed:
+            spans = ", ".join(f"[{lo}, {hi}]" for lo, hi in claimed)
+            raise ValueError(
+                f"replace_breakpoints on envelope {envelope_id} in a build that "
+                f"already wrote its span(s) {spans} with "
+                "replace_breakpoints_in_span: the whole-timeline replace would "
+                "silently erase them. Author the envelope one way per build — "
+                "whole, or by section spans"
+            )
+        self.whole.add(envelope_id)
 
     def touched_count(self, kind: str | None = None) -> int:
         """Diagnostic helper. With kind=None: total touches; with kind: touches of that kind."""

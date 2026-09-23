@@ -40,8 +40,22 @@ DEFAULT_DENOMINATOR = 4
 # floating-point error and nothing else. Widening it to a musical value (a
 # sixty-fourth at 120bpm is ~0.06 beats) would change what the melody lens
 # grades as strong — a decision to take deliberately, not a constant to nudge.
-# It is the default of `BarGrid.is_strong_beat`, which is the only reader.
+# It is the default of `is_strong_offset`, the one statement of the rule.
 STRONG_BEAT_TOLERANCE = 1e-6
+
+
+def is_strong_offset(
+    offset: float, bar_length: float, *, tolerance: float = STRONG_BEAT_TOLERANCE
+) -> bool:
+    """Does an onset ``offset`` beats into a bar of ``bar_length`` beats land on
+    that bar's downbeat or midpoint (or the next downbeat, for float noise at the
+    bar's end)? The one statement of the strong-beat rule: every reader that has
+    already placed a note in its bar asks this rather than restating it."""
+    return (
+        abs(offset) <= tolerance
+        or abs(offset - bar_length / 2.0) <= tolerance
+        or abs(offset - bar_length) <= tolerance
+    )
 
 # Float slack when deciding which bar a beat falls in. A beat sitting exactly on
 # a bar line belongs to the bar it opens, not the one it closes, and binary
@@ -199,12 +213,9 @@ class BarGrid:
         halfway point — read against the bar the note is actually in, so a 7/4
         bar's midpoint is beat 3.5 of that bar and not the song's beat 2.
         """
-        length = self.beats_per_bar_at(beat)
-        offset = self.offset_in_bar(beat)
-        return (
-            abs(offset) <= tolerance
-            or abs(offset - length / 2.0) <= tolerance
-            or abs(offset - length) <= tolerance
+        return is_strong_offset(
+            self.offset_in_bar(beat), self.beats_per_bar_at(beat),
+            tolerance=tolerance,
         )
 
 
@@ -448,5 +459,6 @@ __all__ = [
     "MeterPoint",
     "beats_per_bar",
     "format_meter",
+    "is_strong_offset",
     "parse_meter",
 ]

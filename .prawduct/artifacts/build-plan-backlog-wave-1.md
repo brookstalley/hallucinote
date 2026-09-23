@@ -233,6 +233,70 @@ ceilings silently compare different spans) · #283 R5–R6 and #308 after Phase 
 Suggested concurrency: **six delegates at once**, refilling as each merges. The binding
 constraint is disk and integrator attention, not correctness.
 
+## Chunks
+
+One section per chunk, so the deliverable check can read what each one owns. Merged
+chunks list what they actually changed, including the coordinator's integration edits.
+Open chunks list their ownership from the re-verification above. The GitHub issue stays
+the spec.
+
+### Chunk C5: pull view state + per-scene tempo (#250, #259)
+Merged 2026-09-23. `src/hallucinote/sync/pull/_core.py`, `src/hallucinote/sync/pull/mix.py`,
+`src/hallucinote/sync/pull_cli.py`, `src/hallucinote/sync/push/scenes.py`,
+`src/hallucinote/sync/push/plan.py`, `src/hallucinote/sync/push/tempo.py`,
+`src/hallucinote/audio/alignment.py`, `tests/unit/sync/test_pull.py`,
+`tests/unit/sync/test_push_scenes.py`. Integration: `hallucinote_mcp/src/hallucinote_mcp/server_side/analysis.py`
+(`_collect_tempo_map` docstring), `skills/ableton-pull/SKILL.md`, `docs/song-authoring-conventions.md`,
+`.prawduct/artifacts/sync-boundary-contract.md`.
+
+### Chunk C7: phrase-altitude contour grading (#499)
+Merged 2026-09-23. `src/hallucinote/melody/lens.py`, `src/hallucinote/melody/profile.py`,
+`tests/unit/melody/test_lens.py`.
+
+### Chunk C8: the air-band label stops at the measured ceiling (#502)
+Merged 2026-09-23. `src/hallucinote/audio/bark.py`, `src/hallucinote/audio/masking.py`,
+`src/hallucinote/audio/report.py`, `tests/unit/audio/test_bark.py`, `tests/unit/audio/test_masking.py`.
+Integration: `src/hallucinote/audio/analyze.py`, `tests/unit/audio/test_analyze.py`,
+`skills/mix-review/SKILL.md`, `.prawduct/artifacts/masking-analyzer-goals.md`.
+
+### Chunk C10: the declared-constraint lens (#239)
+Merged 2026-09-23. `src/hallucinote/constraint/__init__.py`, `src/hallucinote/constraint/lens.py`,
+`src/hallucinote/arrangement.py`, `tests/unit/constraint/test_lens.py`, `tests/unit/test_arrangement.py`.
+Integration: `src/hallucinote/meter.py` (`is_strong_offset`),
+`.prawduct/artifacts/declared-constraint-substrate.md`, `docs/song-authoring-conventions.md`.
+
+### Chunk C11: span-scoped breakpoint writes (#243)
+Merged 2026-09-23. `src/hallucinote/db/mutations/devices.py`, `src/hallucinote/db/mutations/_core.py`,
+`src/hallucinote/db/mutations/build.py`, `src/hallucinote/db/mutations/__init__.py`,
+`tests/unit/db/test_mutations.py`, `tests/unit/db/test_event_replay_smoke.py`.
+Integration: `.prawduct/project-state.yaml` (decision record), `docs/song-authoring-conventions.md`.
+
+### Chunk C478: read perform arcs back across their span (#478)
+Merged 2026-09-23. `src/hallucinote/sync/push/perform.py`, `src/hallucinote/sync/push_execute.py`,
+`src/hallucinote/sync/push_cli.py`, `tests/unit/sync/test_push_perform.py`.
+Integration: `src/hallucinote/sync/push/plan.py` (`_describe_arc_outcome`),
+`.prawduct/operator-verification.md`.
+
+### Chunk C2: prose drift tool (#220)
+Open. New `src/hallucinote/tools/prose_drift.py` + test + committed fixture; the song template;
+`docs/running-the-engine.md`. Conventions prose and the `cli.py` line go through the coordinator.
+
+### Chunk C3: kit library (#258)
+Open. New `src/hallucinote/kit_library.py`; `src/hallucinote/kits.py`; the `drum_pads` write site in
+`src/hallucinote/capture.py`; `docs/capability-truth.md`; their tests.
+
+### Chunk C4: install + mode-switch status (#311, #312)
+Open. See the re-verification's corrected C4 row.
+
+### Chunk C6: evidence retention (#455)
+Open. `src/hallucinote/takes.py`; new `src/hallucinote/tools/evidence_cli.py`; `examples/punk-fate/`;
+the retention section of `docs/song-authoring-conventions.md`; their tests.
+
+### Chunk C9: imaging control pair, Chunk A (#292)
+Open, after C8. `src/hallucinote/audio/analyze.py`, `src/hallucinote/audio/report.py` (owns the one
+`SCHEMA_VERSION` bump, carrying C8's `masking_ceiling_hz` with it),
+`hallucinote_mcp/src/hallucinote_mcp/server_side/analysis.py`, the mix-review and compose-review skills.
+
 ### Status
 
 Nothing here was ticked by this plan. The two ticked boxes record work that shipped on
@@ -240,9 +304,9 @@ other branches while the plan sat unmerged — they are closed, not delivered fr
 
 - [x] Phase 0 — #487 · registry pre-land (event constant only; the version bump was dropped as not behaviour-free)
 - [x] #479 (dispatch first) — built and reviewed 2026-09-22 on `fix/479-envelope-staircase`, merged into the integration branch; three Live boxes pending in `operator-verification.md`
-- [x] C1 — shipped elsewhere · [ ] C2 · [ ] C3 · [ ] C4 (#311 #312) · [ ] C5 · [ ] C6
-- [ ] C7 · [ ] C8 (#502) · [ ] C9 · [ ] C10 · [ ] C11 · [x] C12 — shipped elsewhere
-- [ ] #478 (after #479) · [ ] #261 (after #502)
+- [x] C1 — shipped elsewhere · [ ] C2 · [ ] C3 · [ ] C4 (#311 #312) · [x] C5 · [ ] C6
+- [x] C7 · [x] C8 (#502) · [ ] C9 · [x] C10 · [x] C11 · [x] C12 — shipped elsewhere
+- [x] #478 (after #479) · [ ] #261 (after #502)
 - [ ] Phase 2 — #486, solo, last
 
 ---

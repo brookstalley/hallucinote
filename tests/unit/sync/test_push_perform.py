@@ -1446,6 +1446,32 @@ class _FakeLive:
         if (tool, action) == ("ableton_track", "get_property"):
             return {"value": self._value(
                 f"track {params['track_index']} {params['property']}")}
+        # The three reads below answer in the handlers' exact shapes
+        # (handlers/track.py get_sends_handler, handlers/return_.py
+        # info_handler, handlers/device.py get_parameters_handler): a fake
+        # that invented its own would pass a verifier parsing the wrong keys.
+        if (tool, action) == ("ableton_track", "get_sends"):
+            ti = params["track_index"]
+            return {"track_index": ti, "sends": [
+                {"return_index": i, "return_name": f"R{i}",
+                 "value": self._value(f"track {ti} send {i}")}
+                for i in (1, 2)
+            ]}
+        if (tool, action) == ("ableton_return", "info"):
+            ri = params["return_index"]
+            return {"return_index": ri, "name": f"R{ri}",
+                    "volume": self._value(f"return {ri} volume"),
+                    "panning": self._value(f"return {ri} panning")}
+        if (tool, action) == ("ableton_device", "get_parameters"):
+            names = ["Device On"] + sorted(
+                s.removeprefix("param ") for s in self.lanes
+                if s.startswith("param ")
+            )
+            return {"parameters": [
+                {"name": n, "value": self._value(f"param {n}"),
+                 "value_display": ""}
+                for n in names
+            ]}
         raise AssertionError(f"unexpected call {tool}.{action} {params}")
 
     def seeks(self):
@@ -1723,6 +1749,81 @@ def test_verify_reads_a_group_track_through_its_own_mixer(
     assert reads and all(
         c[2] == {"track_index": 3, "property": "volume"} for c in reads
     )
+
+
+def test_verify_reads_a_send_ride_from_the_send_it_wrote(
+    conn, song, session, linked_group, linked_return,
+):
+    """send_level: read through get_sends, picking the send to the arc's own
+    (1-based) return — a lane holding the curve verifies, a flat one diverges."""
+    eid = M.create_envelope(
+        conn, song_id=song, target_kind="send_level",
+        target_track_id=linked_group, target_send_return_id=linked_return,
+    )
+    _two_point_ramp(conn, eid)
+    _, planned = _batch_arcs(_plan(conn, song, session))
+
+    tracking = _FakeLive(lanes={"track 3 send 1": _curve_lane(planned[0])})
+    report, _ = _verify(planned, [_recorded(eid)], tracking)
+    assert report.verdicts == {eid: VERIFY_VERIFIED}
+    reads = [c for c in tracking.calls if c[1] == "get_sends"]
+    assert reads and all(c[2] == {"track_index": 3} for c in reads)
+
+    # The OTHER send moving with the curve must not rescue this one.
+    wrong_send = _FakeLive(lanes={"track 3 send 2": _curve_lane(planned[0])})
+    report, _ = _verify(planned, [_recorded(eid)], wrong_send)
+    assert report.verdicts == {eid: VERIFY_DIVERGED}
+
+
+def test_verify_reads_a_return_mixer_ride_from_the_return(
+    conn, song, session, linked_return,
+):
+    eid = M.create_envelope(
+        conn, song_id=song, target_kind="return_mixer_volume",
+        target_send_return_id=linked_return,
+    )
+    _two_point_ramp(conn, eid)
+    _, planned = _batch_arcs(_plan(conn, song, session))
+
+    tracking = _FakeLive(lanes={"return 1 volume": _curve_lane(planned[0])})
+    report, _ = _verify(planned, [_recorded(eid)], tracking)
+    assert report.verdicts == {eid: VERIFY_VERIFIED}
+    reads = [c for c in tracking.calls if c[:2] == ("ableton_return", "info")]
+    assert reads and all(c[2] == {"return_index": 1} for c in reads)
+
+    report, _ = _verify(planned, [_recorded(eid)], _FakeLive(static=0.1))
+    assert report.verdicts == {eid: VERIFY_DIVERGED}
+
+
+def test_verify_reads_a_device_parameter_by_name_on_the_arcs_node(
+    conn, song, session, linked_return,
+):
+    chain = M.create_device_chain(conn, parent_return_id=linked_return)
+    device = M.create_device(
+        conn, chain_id=chain, position=1, kind="Reverb", display_name="Reverb",
+    )
+    M.link_db_to_ableton(
+        conn, session_id=session, db_kind="device", db_id=device,
+        ableton_index=1,
+    )
+    eid = M.create_envelope(
+        conn, song_id=song, target_kind="device_parameter",
+        target_device_id=device, parameter_path="Decay Time",
+    )
+    _two_point_ramp(conn, eid)
+    _, planned = _batch_arcs(_plan(conn, song, session))
+
+    tracking = _FakeLive(lanes={"param Decay Time": _curve_lane(planned[0])})
+    report, _ = _verify(planned, [_recorded(eid)], tracking)
+    assert report.verdicts == {eid: VERIFY_VERIFIED}
+    reads = [c for c in tracking.calls if c[1] == "get_parameters"]
+    assert reads and all(
+        c[2] == {"node": planned[0]["node"], "detail": "summary"} for c in reads
+    )
+
+    flat = _FakeLive(lanes={"param Decay Time": lambda b: 0.05})
+    report, _ = _verify(planned, [_recorded(eid)], flat)
+    assert report.verdicts == {eid: VERIFY_DIVERGED}
 
 
 # --- the executor and CLI plumbing ------------------------------------------

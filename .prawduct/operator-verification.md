@@ -33,6 +33,30 @@ pending entries when `operator_verification_required: true`.
 
 ---
 
+## #259 — section tempo and meter are written to their session scenes (2026-09-23) — PENDING
+
+Issue **#259**. The scenes phase now sends `ableton_scene set_tempo` and `set_signature` to
+EVERY section scene on every push of a song with sections and session clips: the tempo in
+force at the section's start, or `bpm=-1` to clear when the song never changes tempo; the
+bar-1 meter when the meter never changes (meter has no clear). **A refused write halts the
+scenes phase before clips run**, so the first box is a precondition for every push.
+Neither write has been seen in Live. **Visual change: no.** **Fingerprint flip: NO.**
+The actions already existed.
+
+- [ ] **Both writes are accepted, including the clear.** Push any song with sections and
+  session clips and NO tempo change. Pass = the push reports OK, clips land, and each
+  scene's tempo field in Live is blank (cleared by `-1`) with its meter at the bar-1
+  meter. If `-1` is refused, every such push now halts before clips: revert the clear
+  path before anything else.
+- [ ] **A section tempo change plays when launched.** A song whose chorus starts at a
+  different tempo. Launch the verse, then the chorus, then the verse again. Pass = Live's
+  tempo follows each launch, including back to the verse tempo (the reason every scene
+  gets a value, not only the changed one).
+- [ ] **A meter on every scene changes nothing audible** for a constant-meter song:
+  launch scenes out of order and confirm the metronome and loop lengths are unchanged.
+
+---
+
 ## #478 — `--verify-perform` reads a performed arc back across its span (2026-09-23) — PENDING
 
 Issue **#478**. `push_cli execute --verify-perform` (opt-in) seeks the STOPPED transport to
@@ -49,8 +73,10 @@ existing actions.
   does not, every `verified` verdict is meaningless: disable the flag and reopen #478.
 - [ ] **A real run.** `execute --verify-perform` on that set. Pass = the arc reads
   `verified`, the cost line is printed before the first seek, and the playhead ends where
-  it started. Then hand-edit the lane in Live to a flat line and re-run: pass = `diverged`,
-  and the perform phase reports INCOMPLETE.
+  it started. (Do not try to produce `diverged` by hand-editing the lane and re-running:
+  a verified arc is fingerprinted, so the next push skips it — deliberately, to protect a
+  hand edit — and nothing is read. `diverged` is covered by the unit suite; the Live
+  question is only whether the read sees the lane, which the premise box answers.)
 - [ ] **The latch case.** Touch any automated control so Live shows "Back to Arrangement",
   then run it again. Pass = every arc reads `unverifiable`, no seek is issued, and nothing
   un-latches.

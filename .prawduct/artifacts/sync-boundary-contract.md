@@ -236,8 +236,15 @@ Live; every phase additionally assumes the §Gates ran (links truthful).
   same rows the clips phase reads, so they can't disagree).
 - **Re-probes:** Live-side — the `ensure_count` handler reads `len(song.scenes)`
   and appends the deficit; the planner never reads the current count.
-- **Failure/halt:** single idempotent call, ack-only (`scene:`); failure →
-  boundary halt (clips would IndexError without it — SYN-4P2D).
+- **Failure/halt:** one idempotent `ensure_count` call, ack-only (`scene:`);
+  failure → boundary halt (clips would IndexError without it — SYN-4P2D).
+- **Section tempo / meter (#259):** then one `scene_tempo:<slot>` and one
+  `scene_signature:<slot>` write per section scene (ack-only), on every push of a
+  song with sections and session clips — `bpm=-1` clears a scene with no change,
+  and meter (which has no clear) gets the bar-1 meter. **Any refused write halts
+  the phase before `clips` runs**, which is why the planner pre-filters values Live
+  would refuse (its ranges are a hand copy of the scene handler's, #574)
+  and alerts instead of sending them.
 
 ### 6. `clips` (`push/clips.py`)
 - **Assumes:** **every clip's track linked — RAISES `ValueError` otherwise**

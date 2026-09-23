@@ -151,6 +151,15 @@ def _record_span_if_session(envelope_id: str, lo: float, hi: float) -> None:
         bs.record_span(envelope_id, lo, hi)
 
 
+def _record_whole_if_session(envelope_id: str) -> None:
+    """If running inside `build_session`, claim `envelope_id`'s whole timeline
+    for this build; raises ValueError when span writes already claimed part of
+    it (see `BuildSession.record_whole`). A no-op outside a build session."""
+    bs = _current_build_session.get()
+    if bs is not None:
+        bs.record_whole(envelope_id)
+
+
 def _touches(kind: str, id_kwarg: str) -> Callable[[_F], _F]:
     """Register the build-session touch for the row this mutator writes, on
     EVERY return path — including an idempotent no-op fast path.
@@ -312,6 +321,7 @@ __all__ = [
     "_current_build_session",
     "_emit",
     "_record_span_if_session",
+    "_record_whole_if_session",
     "_record_touch_if_session",
     "_require_bar_floor",
     "_resolve_actor_and_request",

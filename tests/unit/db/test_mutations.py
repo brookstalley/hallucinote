@@ -2929,6 +2929,9 @@ def _send_span_build(conn, spans, *, touched=None):
                 target_track_id=tid, target_send_return_id=rid,
             )
         for lo, hi, bps in spans:
+            if lo == "whole":   # a whole-gesture author on the same envelope
+                M.replace_breakpoints(conn, envelope_id=env_id, breakpoints=bps)
+                continue
             M.replace_breakpoints_in_span(
                 conn, envelope_id=env_id, start_beats=lo, end_beats=hi,
                 breakpoints=bps,
@@ -3116,6 +3119,30 @@ def test_span_overlap_in_one_build_raises_naming_both_spans(conn, order):
 def test_span_overlap_edge_cases_raise(conn, spans):
     with pytest.raises(ValueError, match="overlapping breakpoint spans"):
         _send_span_build(conn, spans)
+
+
+@pytest.mark.parametrize("order", ["whole_first", "span_first"])
+def test_whole_replace_and_span_write_in_one_build_raise_in_either_order(
+    conn, order,
+):
+    """A whole-timeline replace and a span write on one envelope in one build
+    is last-writer-wins one layer over the span guard: whichever lands second
+    would silently erase the other. Refused whichever author runs first."""
+    whole = ("whole", None, [{"time_beats": 2.0, "value": 0.5}])
+    span = (8.0, 16.0, [{"time_beats": 12.0, "value": 0.9}])
+    with pytest.raises(ValueError, match="one way per build"):
+        _send_span_build(conn, [whole, span] if order == "whole_first"
+                         else [span, whole])
+
+
+def test_two_whole_replaces_in_one_build_stay_allowed(conn):
+    """The guard is about MIXING the two authoring modes; a whole replace that
+    restates the entire gesture twice keeps its existing last-call contract."""
+    _, env_id = _send_span_build(conn, [
+        ("whole", None, [{"time_beats": 1.0, "value": 0.1}]),
+        ("whole", None, [{"time_beats": 2.0, "value": 0.5}]),
+    ])
+    assert _timeline(conn, env_id) == [(2.0, 0.5, "linear")]
 
 
 def test_span_overlap_is_refused_before_any_delete(conn):

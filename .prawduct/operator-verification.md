@@ -120,7 +120,7 @@ a real load is the only thing that proves it. **Visual change: no.**
 branch. Batch it with #479's Live boxes below: one install + Live restart covers
 both.
 
-- [ ] **Re-vendor and handshake.** `/ableton-mcp-install`, fully quit and reopen
+- [ ] **Re-vendor and handshake.** `/ableton-mode-switch`, fully quit and reopen
   Live 12, then any MCP call: the version handshake reports `matched`, and
   preflight's advisory vendored fingerprint matches the source tree.
 - [ ] **The Control Surface loads and serves.** The Live status bar shows

@@ -2174,6 +2174,20 @@ def test_an_unreadable_manifest_costs_only_that_lens(tmp_path: Path):
     assert skip["available_genres"] == []
 
 
+def test_a_manifest_whose_curves_are_not_a_collection_costs_only_that_lens(
+    tmp_path: Path,
+):
+    """`curves` as a number fails in available_genres itself (the FIRST read), so
+    the manifest-level skip — not the per-curve one — must catch it."""
+    curves = _pink_reference_dir(tmp_path)
+    (curves / "manifest.json").write_text('{"curves": 3}', encoding="utf-8")
+    report = analyze_mix(
+        _pink_capture(tmp_path), genre="Pink Rock", reference_curves_dir=curves,
+    )
+    (skip,) = _reference_skips(report)
+    assert "manifest could not be read" in skip["reason"]
+
+
 def test_a_wrong_shaped_manifest_costs_only_that_lens(tmp_path: Path):
     """Parses, but `curves` is a list: a hand-edited or truncated manifest must
     still be a skip, not an AttributeError that loses the whole report."""

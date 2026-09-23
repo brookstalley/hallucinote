@@ -90,7 +90,7 @@ The fix is a **content fingerprint**. `__version__` is `BASE_VERSION` plus a SHA
 over the whole-file bytes of every file that defines the wire shape (actions, handlers,
 dispatcher, schema, wire, remote_script — the set is `_FINGERPRINT_PATHS`). Both halves
 compute it; the handshake compares them and, on drift, raises a structured *"Remote
-Script outdated, re-run `/ableton-mcp-install`"* rather than failing mysteriously
+Script outdated"* error whose hint sends the user to `/ableton-mode-switch`, rather than failing mysteriously
 several calls later.
 
 Two rules follow, and both are easy to violate:

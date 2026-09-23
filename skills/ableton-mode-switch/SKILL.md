@@ -61,7 +61,9 @@ Tell the user, in a few lines, what the report says:
 - **The Remote Script** — each `remote_script.candidates[*]` with
   `installed: true`: its `version`, and whether it `matches_server`. A
   `content_matches: false` beside a matching version means files outside the
-  handshake differ, so Live would run code this server does not ship.
+  handshake differ, so Live would run code this server does not ship. Name them
+  from `live_side_drift`. Drift confined to `server_side/` is not listed and does
+  not count, because Live imports those files but never runs them.
 - **The engine** — `engine.from_project_root`. `true`: the server's interpreter
   imports `hallucinote` from the same checkout, so `build.py` runs that
   checkout's generators. `false`: say where it comes from

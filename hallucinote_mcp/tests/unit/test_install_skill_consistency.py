@@ -19,6 +19,7 @@ no hand-authored mutation shell." (Test consolidation, build-plan Chunk 4.)
 from __future__ import annotations
 
 import pathlib
+import re
 
 import pytest
 
@@ -273,3 +274,61 @@ def test_structural_skill_has_analyzer_autoload_postlude(skill_name):
         f"{skill_name} SKILL.md must invoke ableton_render(action='ensure_loaded') "
         "as its postlude — see audio-analysis MVP Chunk 2 spec"
     )
+
+
+# --- mismatch remediation routes to the mode switch (#312) -------------------
+
+_REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
+_REMEDIATION_WORDS = re.compile(
+    r"mismatch|re-?vendor|stale|outdated|out of date|re-?run|drift|refresh", re.I,
+)
+# Guidance surfaces: what a user or an agent reads to decide what to do next.
+# Records (archives, change-logs, completed operator-verification sittings, the
+# legacy backlog) are history and keep the command that was right at the time.
+_GUIDANCE = (
+    ("", "README.md"), ("", "CONTRIBUTING.md"), ("docs", "**/*.md"),
+    ("skills", "*/SKILL.md"), ("hallucinote_mcp/src", "**/*.py"),
+    ("hallucinote_mcp/src", "**/*.md"), ("src", "**/*.py"),
+    ("tests/integration", "*.md"), (".prawduct/artifacts", "*.md"),
+)
+# The three skills that legitimately discuss the first install beside the switch.
+_OWNS_THE_DISTINCTION = (
+    "skills/ableton-mcp-install/", "skills/ableton-mcp-uninstall/",
+    "skills/ableton-mode-switch/",
+)
+
+
+def stale_install_remediations(root: pathlib.Path) -> list[str]:
+    """Every guidance line that sends a version mismatch, a re-vendor or stale
+    code to `/ableton-mcp-install` without naming `/ableton-mode-switch`."""
+    hits = []
+    for base, pattern in _GUIDANCE:
+        for path in sorted((root / base).glob(pattern)):
+            rel = path.relative_to(root).as_posix()
+            if "/archive/" in rel or "__pycache__" in rel or rel.startswith(_OWNS_THE_DISTINCTION):
+                continue
+            for n, line in enumerate(path.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+                if ("ableton-mcp-install" in line and "ableton-mode-switch" not in line
+                        and _REMEDIATION_WORDS.search(line)):
+                    hits.append(f"{rel}:{n}: {line.strip()}")
+    return hits
+
+
+def test_no_guidance_sends_a_mismatch_to_the_first_install():
+    """#312 moved mismatch / re-vendor remediation to /ableton-mode-switch, which
+    vendors from the RUNNING server; /ableton-mcp-install is the first install.
+    Fixed file by file, this class kept surviving review, so it is locked."""
+    assert stale_install_remediations(_REPO_ROOT) == []
+
+
+def test_the_remediation_lock_catches_a_stale_pointer(tmp_path):
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "guide.md").write_text(
+        "On a version mismatch, re-run `/ableton-mcp-install` and restart Live.\n"
+        "For a first install, run `/ableton-mcp-install`.\n",
+        encoding="utf-8",
+    )
+    assert stale_install_remediations(tmp_path) == [
+        "docs/guide.md:1: On a version mismatch, re-run `/ableton-mcp-install` and restart Live."
+    ]

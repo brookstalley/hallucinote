@@ -28,10 +28,13 @@ fidelity-vs-wall-clock trade (``slowdown_factor``) is the operator's to make.
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import Any
 
 from hallucinote.db import mutations as M, queries as Q
 
+from ..envelope_curve import sample_authored_curve, segment_ramps
 from ..geometry import _position_bar_to_beats
 from ._core import (
     PushPlan,
@@ -673,6 +676,9 @@ def record_perform_result(
     floor for a server predating the field, never the gate: the flag reads 1
     whenever ANY lane exists on the parameter, so after the first iteration
     it says yes regardless of what the pass did.
+    When the opt-in read-back ran (:func:`verify_perform_arcs`), an arc it
+    judged ``diverged`` is refused the same way; ``verified`` and
+    ``unverifiable`` leave the handler's verdict to decide.
     Returns None when state was recorded, else a human-readable warning
     naming the arc and why — the caller surfaces it (never a silent skip).
 
@@ -718,6 +724,19 @@ def record_perform_result(
             "lane from an earlier one. "
             "Fingerprint left unwritten; the next push retries this arc."
         )
+    # The opt-in read-back (`verify_perform_arcs`, `--verify-perform`) sampled
+    # the lane across its span and found it off the authored curve. Same
+    # posture as an unverified pass: record nothing, so the next push
+    # re-performs. Only `diverged` gates — `unverifiable` means the check could
+    # not look, which is no evidence against the handler's own verdict.
+    verification = result.get("verification") or {}
+    if verification.get("verdict") == VERIFY_DIVERGED:
+        return (
+            f"perform {envelope_id}: the handler reported it recorded, but "
+            f"reading the lane back diverged from the authored curve — "
+            f"{verification.get('detail') or 'no detail given.'} "
+            "Fingerprint left unwritten; the next push retries this arc."
+        )
     env = Q.get_envelope(conn, envelope_id)
     if env is None:
         return (
@@ -734,3 +753,553 @@ def record_perform_result(
         reason=reason,
     )
     return None
+
+
+# ---------------------------------------------------------------------------
+# Read-back verification (#478) — opt-in via `push_cli execute --verify-perform`
+# ---------------------------------------------------------------------------
+#
+# The perform surface is write-only: arrangement automation has no read-envelope
+# API, so the only way to see what a pass laid down is to put the playhead
+# somewhere inside an arc's span and read the parameter. That is what this does,
+# a few beats per arc, after the pass and before the apply layer records
+# anything. It is defence in depth: the handler's own `outcome` (with
+# `updates_written` behind it) is the primary signal, and it already catches a
+# pass that wrote nothing or recorded somewhere else.
+#
+# A parameter read reflects more than the arrangement lane — the
+# Arrangement-override latch, a control moved by hand, a session-clip envelope on
+# the same parameter — so the verdict is three-valued and a divergence is
+# evidence, not proof. The messages say what was read and where.
+
+VERIFY_VERIFIED = "verified"
+VERIFY_DIVERGED = "diverged"
+VERIFY_UNVERIFIABLE = "unverifiable"
+
+DEFAULT_VERIFY_SAMPLES_PER_ARC = 3
+
+# How far from a sampled beat the lane may legitimately be "early or late", in
+# record ticks. The recorder lays one breakpoint per tick of wall-clock, so the
+# lane can only follow the authored curve to within about one tick at the
+# record tempo; judging it more finely would report the recorder's resolution
+# as a divergence. That resolution loss is the sub-tick warning's to name, not
+# this check's. The half tick on top absorbs where a seek actually settles.
+_VERIFY_TIME_TOLERANCE_TICKS = 1.5
+
+# How far a read may sit from the authored value band: a fraction of the arc's
+# own authored range, so a ride from 0.85 to 0.4 tolerates about 0.009 and a
+# filter sweep over thousands of Hz scales with it. The floor keeps a flat
+# authored arc from demanding bit-exact reads of a float32 lane.
+_VERIFY_VALUE_RANGE_FRACTION = 0.02
+_VERIFY_VALUE_ABS_FLOOR = 1e-4
+
+# Two candidate sample beats closer than this are one seek.
+_VERIFY_SAME_BEAT_EPS = 1e-9
+
+
+class PerformVerifyRefused(Exception):
+    """Live received a verification call and refused it (a non-ok response),
+    e.g. a seek past the arrangement's extent. It costs only the arc that asked:
+    the connection is fine. Any OTHER exception out of ``call_fn`` is read as
+    the connection being gone, and ends the whole verification."""
+
+
+class _ReadMismatch(Exception):
+    """A read came back without the value it was asked for (a parameter that is
+    not on the device, a send slot that is not there, an unexpected shape)."""
+
+
+@dataclass
+class PerformVerifyReport:
+    """What :func:`verify_perform_arcs` found.
+
+    ``verdicts`` maps arc id to one of the three verdicts. ``diverged`` holds one
+    operator message per diverged arc; ``notes`` holds everything else the
+    operator should read (the unverifiable reasons, the tally, a failed
+    playhead restore). ``seeks`` counts the seeks actually dispatched, the
+    restore included.
+    """
+
+    verdicts: dict[str, str] = field(default_factory=dict)
+    diverged: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    seeks: int = 0
+
+
+def verify_cost_line(arc_count: int, samples_per_arc: int) -> str:
+    """The pre-flight statement of what ``--verify-perform`` will cost: an
+    upper bound, since only arcs the handler reports recorded are read, and
+    arcs sharing a sample beat share its seek."""
+    seeks = arc_count * samples_per_arc
+    return (
+        f"verify-perform: after the pass, up to {arc_count} arc(s) are read "
+        f"back at {samples_per_arc} point(s) each — up to {seeks} seek(s) plus "
+        "one to return the playhead. The transport stays stopped, but Live's "
+        "playhead and start position move for every seek, so the set is held "
+        "until the reads finish."
+    )
+
+
+def _authored_band(
+    bps: list[dict[str, Any]], a: float, b: float,
+) -> tuple[float, float]:
+    """The lowest and highest value the authored curve takes on ``[a, b]``.
+
+    Every segment is monotone between its ends, so the extremes are at the
+    window's ends or at a breakpoint inside it. A ``hold``'s held value is
+    already one of those: either the window starts inside the hold, or the
+    breakpoint that begins it is inside the window.
+    """
+    values = [sample_authored_curve(bps, a), sample_authored_curve(bps, b)]
+    values.extend(
+        float(bp["value"]) for bp in bps if a < float(bp["time_beats"]) <= b
+    )
+    return min(values), max(values)
+
+
+def _verify_sample_beats(bps: list[dict[str, Any]], k: int) -> list[float]:
+    """Up to ``k`` beats to read an arc at, chosen where a flat lane would be
+    most visibly wrong.
+
+    Priority: the midpoint of each ramping segment, steepest first; then the
+    ends of those segments; then the midpoints of held stretches, longest
+    first. For a two-point ramp at the default ``k=3`` that is both ends and
+    the middle. Uniform sampling of a mostly-flat arc can agree with a stale
+    flat lane at every point it picks; this cannot, as long as the ramp spans
+    more than the tolerance window.
+    """
+    ramping: list[tuple[float, float, float]] = []
+    holding: list[tuple[float, float, float]] = []
+    for i in range(len(bps) - 1):
+        t0 = float(bps[i]["time_beats"])
+        t1 = float(bps[i + 1]["time_beats"])
+        if t1 <= t0:
+            continue
+        if segment_ramps(bps, i):
+            dv = abs(float(bps[i + 1]["value"]) - float(bps[i]["value"]))
+            ramping.append((dv / (t1 - t0), t0, t1))
+        else:
+            holding.append((t1 - t0, t0, t1))
+    ramping.sort(key=lambda s: (-s[0], s[1]))
+    holding.sort(key=lambda s: (-s[0], s[1]))
+    candidates = [(t0 + t1) / 2.0 for (_, t0, t1) in ramping]
+    for (_, t0, t1) in ramping:
+        candidates.extend((t0, t1))
+    candidates.extend((t0 + t1) / 2.0 for (_, t0, t1) in holding)
+    if not candidates:
+        candidates = [float(bps[0]["time_beats"])]
+    chosen: list[float] = []
+    for beat in candidates:
+        if any(abs(beat - c) <= _VERIFY_SAME_BEAT_EPS for c in chosen):
+            continue
+        chosen.append(beat)
+        if len(chosen) == k:
+            break
+    return sorted(chosen)
+
+
+def _read_surface_label(arc: dict[str, Any]) -> str:
+    """Where a read of this arc's parameter comes from, in the words the
+    wire uses — the message must say what it read and where."""
+    kind = arc.get("target_kind")
+    if kind == "device_parameter":
+        node = arc.get("node") or {}
+        parent = node.get("parent") or {}
+        where = parent.get("kind", "?")
+        if parent.get("index") is not None:
+            where = f"{where} {parent['index']}"
+        path = " (nested)" if node.get("path") else ""
+        return (
+            f"{where} device {node.get('device_index')}{path} parameter "
+            f"{arc.get('parameter_name')!r}"
+        )
+    if kind == "send_level":
+        return (
+            f"track {arc.get('track_index')} send to return "
+            f"{arc.get('return_index')}"
+        )
+    prop = "volume" if kind == "mixer_volume" else "pan"
+    if arc.get("master"):
+        return f"master {prop}"
+    if arc.get("return_index") is not None:
+        return f"return {arc.get('return_index')} {prop}"
+    return f"track {arc.get('track_index')} {prop}"
+
+
+def _read_arc_value(
+    call_fn: Callable[[str, str, dict[str, Any]], dict[str, Any]],
+    arc: dict[str, Any],
+) -> float:
+    """Read the parameter a planned perform arc wrote, through the read action
+    for its surface. Addresses exactly what the write addressed: the arc's own
+    wire args, which are what the handler resolved its parameter from."""
+    kind = arc.get("target_kind")
+    try:
+        if kind == "device_parameter":
+            res = call_fn(
+                "ableton_device", "get_parameters",
+                {"node": arc["node"], "detail": "summary"},
+            )
+            name = arc.get("parameter_name")
+            # First match by name, the same rule the perform handler's
+            # parameter lookup uses — two parameters sharing a name resolve
+            # to the same one on both sides.
+            for p in res.get("parameters") or []:
+                if p.get("name") == name:
+                    return float(p["value"])
+            raise _ReadMismatch(f"parameter {name!r} is not on the device")
+        if kind == "send_level":
+            res = call_fn(
+                "ableton_track", "get_sends", {"track_index": arc["track_index"]},
+            )
+            for s in res.get("sends") or []:
+                if s.get("return_index") == arc.get("return_index"):
+                    return float(s["value"])
+            raise _ReadMismatch(
+                f"track {arc['track_index']} has no send to return "
+                f"{arc.get('return_index')}"
+            )
+        if kind in ("mixer_volume", "mixer_pan"):
+            prop = "volume" if kind == "mixer_volume" else "panning"
+            if arc.get("master"):
+                res = call_fn("ableton_session", "info", {})
+                return float(res["master"][prop])
+            if arc.get("return_index") is not None:
+                res = call_fn(
+                    "ableton_return", "info",
+                    {"return_index": arc["return_index"]},
+                )
+                return float(res[prop])
+            res = call_fn(
+                "ableton_track", "get_property",
+                {"track_index": arc["track_index"], "property": prop},
+            )
+            return float(res["value"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise _ReadMismatch(
+            f"the read came back without a value ({type(exc).__name__}: {exc})"
+        ) from exc
+    raise _ReadMismatch(f"no read surface for target_kind {kind!r}")
+
+
+def _record_tick_beats(
+    batch_result: dict[str, Any], info: dict[str, Any],
+) -> float:
+    """One record tick, in beats, at the tempo the pass recorded at. The
+    handler reports that tempo; without it, the song tempo divided by the
+    slowdown the pass ran at is the same number."""
+    tempo = batch_result.get("record_tempo")
+    if not isinstance(tempo, (int, float)) or tempo <= 0:
+        base = info.get("tempo")
+        factor = batch_result.get("slowdown_factor") or 1.0
+        tempo = (
+            float(base) / float(factor)
+            if isinstance(base, (int, float)) and base > 0
+            else _DEFAULT_BPM
+        )
+    return _PERFORM_TICK_SECONDS * float(tempo) / 60.0
+
+
+def _set_verdict(
+    report: PerformVerifyReport,
+    arc: dict[str, Any],
+    verdict: str,
+    detail: str,
+    samples: list[dict[str, Any]] | None = None,
+) -> None:
+    eid = str(arc.get("arc_id"))
+    arc["verification"] = {
+        "verdict": verdict,
+        "detail": detail,
+        **({"samples": samples} if samples else {}),
+    }
+    report.verdicts[eid] = verdict
+    if verdict == VERIFY_DIVERGED:
+        report.diverged.append(f"verify-perform: arc {eid} DIVERGED — {detail}")
+    elif verdict == VERIFY_UNVERIFIABLE:
+        report.notes.append(f"verify-perform: arc {eid} unverifiable — {detail}")
+
+
+def _judge_arc(
+    bps: list[dict[str, Any]],
+    samples: list[dict[str, Any]],
+    *,
+    time_tol: float,
+    label: str,
+) -> tuple[str, str]:
+    """Compare an arc's reads against the authored curve → (verdict, detail).
+
+    Each read is held against the authored band over ``[beat - time_tol,
+    beat + time_tol]`` around where the playhead actually settled, widened by
+    the value tolerance. Any read outside its band is a divergence. When every
+    read is inside, the arc is ``verified`` — unless a single flat lane could
+    also have passed every band, in which case the reads prove nothing about
+    the ramp and the honest verdict is ``unverifiable``.
+    """
+    authored = [float(bp["value"]) for bp in bps]
+    lo_a, hi_a = min(authored), max(authored)
+    value_eps = max(
+        _VERIFY_VALUE_RANGE_FRACTION * (hi_a - lo_a),
+        _VERIFY_VALUE_ABS_FLOOR * max(1.0, abs(lo_a), abs(hi_a)),
+    )
+    misses: list[str] = []
+    floor = float("-inf")
+    ceiling = float("inf")
+    for s in samples:
+        beat = s["observed_beat"]
+        lo, hi = _authored_band(bps, beat - time_tol, beat + time_tol)
+        s["expected"] = [lo, hi]
+        floor = max(floor, lo - value_eps)
+        ceiling = min(ceiling, hi + value_eps)
+        if not (lo - value_eps <= s["read"] <= hi + value_eps):
+            expected = f"{lo:.4g}" if hi - lo <= value_eps else f"{lo:.4g}..{hi:.4g}"
+            misses.append(f"beat {beat:g} read {s['read']:.4g}, authored {expected}")
+    reads = [s["read"] for s in samples]
+    where = (
+        f"Read {label} after seeking the stopped transport to beats "
+        + ", ".join(f"{s['observed_beat']:g}" for s in samples)
+        + "."
+    )
+    if misses:
+        flat = max(reads) - min(reads) <= value_eps
+        shape = (
+            f"the lane reads flat at {reads[0]:.4g}"
+            if flat else "the lane reads off the authored curve"
+        )
+        return VERIFY_DIVERGED, (
+            f"{shape} where {lo_a:.4g}..{hi_a:.4g} was authored ("
+            + "; ".join(misses)
+            + f", ±{value_eps:.2g}). {where} A parameter read also reflects the "
+            "Arrangement-override latch, a control moved by hand, and any "
+            "session-clip envelope on the same parameter, so this is evidence "
+            "of a bad recording, not proof."
+        )
+    if hi_a - lo_a > value_eps and floor <= ceiling:
+        return VERIFY_UNVERIFIABLE, (
+            "every read matched, but a flat lane at "
+            f"{(floor + ceiling) / 2:.4g} would have matched too: no sampled "
+            "point separates this arc's ramps from a flat lane at the "
+            f"recorder's resolution (~{time_tol / _VERIFY_TIME_TOLERANCE_TICKS:.3g} "
+            f"beat per tick at the record tempo). {where}"
+        )
+    return VERIFY_VERIFIED, f"every read matched the authored curve. {where}"
+
+
+def verify_perform_arcs(
+    *,
+    planned_arcs: list[dict[str, Any]],
+    batch_result: dict[str, Any],
+    call_fn: Callable[[str, str, dict[str, Any]], dict[str, Any]],
+    samples_per_arc: int = DEFAULT_VERIFY_SAMPLES_PER_ARC,
+    notice_fn: Callable[[str], None] | None = None,
+) -> PerformVerifyReport:
+    """Read every arc the handler reports ``recorded`` back from Live at a few
+    beats inside its span, and judge it against the authored curve.
+
+    ``planned_arcs`` is the ``perform_batch`` call's own ``arcs`` (addressing
+    and authored breakpoints); ``batch_result`` is the handler's result payload.
+    Each judged result arc gains a ``verification`` entry — ``{verdict, detail,
+    samples?}`` — which :func:`record_perform_result` reads: a ``diverged`` arc
+    keeps its fingerprint unwritten so the next push re-performs it. Nothing
+    else in the result changes.
+
+    ``call_fn(tool, action, params)`` returns the call's result payload, raises
+    :class:`PerformVerifyRefused` when Live refuses a call, and raises anything
+    else when the connection is gone (which ends the verification).
+
+    The order of operations is the contract:
+
+    1. one ``ableton_session(action='info')`` read. When ``back_to_arranger`` is
+       latched, every arc is ``unverifiable`` and NO seek is issued: a latched
+       set plays its session clips, not the lanes, so a read would describe
+       the latch. The verifier never tries to clear it — Live 12.x ignores the
+       API clear, and only the Back to Arrangement button works. A transport
+       that is playing is refused the same way, since a read would describe
+       wherever the playhead had rolled to;
+    2. the transport cost is stated through ``notice_fn`` before the first
+       seek;
+    3. one seek per distinct sample beat, and a read per arc sampled there;
+    4. the playhead is sought back to where the info read found it — in a
+       ``finally``, so a failure midway still returns it.
+
+    Nothing is re-performed and nothing is written to Live besides the seeks.
+    """
+    if samples_per_arc < 1:
+        raise ValueError(
+            f"samples_per_arc must be >= 1, got {samples_per_arc}"
+        )
+    report = PerformVerifyReport()
+    planned = {
+        a.get("arc_id"): a for a in planned_arcs if a.get("arc_id") is not None
+    }
+
+    targets: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    for arc in batch_result.get("arcs") or []:
+        outcome = arc.get("outcome")
+        if outcome is None:
+            _set_verdict(
+                report, arc, VERIFY_UNVERIFIABLE,
+                "the handler reported no outcome (it predates the field), so "
+                "nothing says this arc was recorded; not read back.",
+            )
+            continue
+        if outcome != PERFORM_OUTCOME_RECORDED:
+            # Already left unfingerprinted by the handler's own verdict.
+            continue
+        plan_arc = planned.get(arc.get("arc_id"))
+        if plan_arc is None or not plan_arc.get("breakpoints"):
+            _set_verdict(
+                report, arc, VERIFY_UNVERIFIABLE,
+                "the handler returned an arc this push did not plan, so there "
+                "is no authored curve to compare it with.",
+            )
+            continue
+        targets.append((arc, plan_arc))
+
+    def _all_unverifiable(detail: str) -> PerformVerifyReport:
+        for arc, _ in targets:
+            _set_verdict(report, arc, VERIFY_UNVERIFIABLE, detail)
+        return _tally(report)
+
+    if not targets:
+        return _tally(report)
+
+    try:
+        info = call_fn("ableton_session", "info", {})
+    except Exception as exc:  # prawduct:allow prawduct/broad-except -- a failed pre-read ends verification before any seek; the perform result stands and the reason is reported
+        return _all_unverifiable(
+            f"could not read the session before seeking ({type(exc).__name__}: "
+            f"{exc}); no seek was issued."
+        )
+    if info.get("back_to_arranger"):
+        return _all_unverifiable(
+            "Live's Arrangement-override latch is on, so the set is playing "
+            "session clips instead of these lanes and any read would describe "
+            "the latch. Click Back to Arrangement in Live (the API clear does "
+            "not stick on Live 12.x) and push again with --verify-perform. No "
+            "seek was issued."
+        )
+    if info.get("is_playing"):
+        return _all_unverifiable(
+            "the transport is playing, so a read would describe wherever the "
+            "playhead had rolled to. Stop it and push again with "
+            "--verify-perform. No seek was issued."
+        )
+    entry = info.get("current_song_time")
+    if not isinstance(entry, (int, float)):
+        return _all_unverifiable(
+            "the session read carried no playhead position, so the playhead "
+            "could not be returned afterwards; no seek was issued."
+        )
+    entry = float(entry)
+
+    tick_beats = _record_tick_beats(batch_result, info)
+    time_tol = tick_beats * _VERIFY_TIME_TOLERANCE_TICKS
+
+    # (result arc, planned arc, sample beats); samples collected per arc.
+    plans = [
+        (arc, plan_arc, _verify_sample_beats(plan_arc["breakpoints"], samples_per_arc))
+        for (arc, plan_arc) in targets
+    ]
+    collected: list[list[dict[str, Any]]] = [[] for _ in plans]
+    failures: list[str | None] = [None for _ in plans]
+    schedule: dict[float, list[int]] = {}
+    for i, (_, _, beats) in enumerate(plans):
+        for beat in beats:
+            key = next(
+                (b for b in schedule if abs(b - beat) <= _VERIFY_SAME_BEAT_EPS),
+                beat,
+            )
+            schedule.setdefault(key, []).append(i)
+
+    if notice_fn is not None:
+        notice_fn(
+            f"verify-perform: reading {len(plans)} recorded arc(s) back at up "
+            f"to {samples_per_arc} point(s) each — {len(schedule)} seek(s), then "
+            f"one to return the playhead to beat {entry:g}. The transport stays "
+            "stopped, but Live's playhead and start position move for every "
+            "seek, so the set is held until the reads finish."
+        )
+
+    aborted: str | None = None
+    moved = False
+    try:
+        for beat in sorted(schedule):
+            waiting = [i for i in schedule[beat] if failures[i] is None]
+            if not waiting:
+                continue
+            moved = True
+            try:
+                seek = call_fn(
+                    "ableton_session", "seek", {"bar": 1, "beat": beat},
+                )
+            except PerformVerifyRefused as exc:
+                report.seeks += 1
+                for i in waiting:
+                    failures[i] = f"Live refused the seek to beat {beat:g} ({exc})."
+                continue
+            report.seeks += 1
+            settled = seek.get("settled_beats") if isinstance(seek, dict) else None
+            observed = float(settled) if isinstance(settled, (int, float)) else beat
+            for i in waiting:
+                plan_arc = plans[i][1]
+                try:
+                    value = _read_arc_value(call_fn, plan_arc)
+                except (PerformVerifyRefused, _ReadMismatch) as exc:
+                    failures[i] = (
+                        f"reading {_read_surface_label(plan_arc)} at beat "
+                        f"{beat:g} failed ({exc})."
+                    )
+                    continue
+                collected[i].append({
+                    "beat": beat, "observed_beat": observed, "read": value,
+                })
+    except Exception as exc:  # prawduct:allow prawduct/broad-except -- a lost connection mid-verification must still reach the restore below and leave the perform result applyable
+        aborted = f"{type(exc).__name__}: {exc}"
+    finally:
+        if moved:
+            try:
+                report.seeks += 1
+                call_fn("ableton_session", "seek", {"bar": 1, "beat": entry})
+            except Exception as exc:  # prawduct:allow prawduct/broad-except -- a failed restore is reported to the operator, never allowed to mask the verification's own outcome
+                report.notes.append(
+                    "verify-perform: could NOT return the playhead to beat "
+                    f"{entry:g}, where the verification found it "
+                    f"({type(exc).__name__}: {exc}). It is wherever the last "
+                    "seek left it."
+                )
+
+    for i, (arc, plan_arc, beats) in enumerate(plans):
+        label = _read_surface_label(plan_arc)
+        if failures[i] is not None:
+            _set_verdict(report, arc, VERIFY_UNVERIFIABLE, failures[i] or "")
+            continue
+        if len(collected[i]) < len(beats):
+            _set_verdict(
+                report, arc, VERIFY_UNVERIFIABLE,
+                f"verification stopped before this arc was read ({aborted}).",
+                collected[i],
+            )
+            continue
+        verdict, detail = _judge_arc(
+            plan_arc["breakpoints"], collected[i], time_tol=time_tol, label=label,
+        )
+        _set_verdict(report, arc, verdict, detail, collected[i])
+    return _tally(report)
+
+
+def _tally(report: PerformVerifyReport) -> PerformVerifyReport:
+    """Close the report with one line counting each verdict, so a clean
+    verification still says it ran."""
+    if report.verdicts:
+        counts = {
+            v: sum(1 for x in report.verdicts.values() if x == v)
+            for v in (VERIFY_VERIFIED, VERIFY_DIVERGED, VERIFY_UNVERIFIABLE)
+        }
+        report.notes.append(
+            f"verify-perform: {counts[VERIFY_VERIFIED]} verified, "
+            f"{counts[VERIFY_DIVERGED]} diverged, "
+            f"{counts[VERIFY_UNVERIFIABLE]} unverifiable "
+            f"({report.seeks} seek(s))."
+        )
+    return report

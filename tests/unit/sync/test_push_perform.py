@@ -15,7 +15,15 @@ import pytest
 
 from hallucinote.db import events as E, init_db, mutations as M, queries as Q
 from hallucinote.sync import push
+from hallucinote.sync.envelope_curve import sample_authored_curve
 from hallucinote.sync.push._core import build_node_addr
+from hallucinote.sync.push.perform import (
+    VERIFY_DIVERGED,
+    VERIFY_UNVERIFIABLE,
+    VERIFY_VERIFIED,
+    PerformVerifyRefused,
+    verify_perform_arcs,
+)
 
 
 @pytest.fixture
@@ -1363,3 +1371,429 @@ def test_the_tick_check_reads_the_tempo_map_not_a_fixed_bpm(
         conn, song_id=conn2_song, session_id=sess2,
     )
     assert _subtick_reasons(plan) != []
+
+
+# ---------------------------------------------------------------------------
+# Read-back verification (#478, opt-in `--verify-perform`)
+# ---------------------------------------------------------------------------
+
+_ENTRY_BEAT = 42.0
+
+
+class _FakeLive:
+    """A stopped Live whose automated parameters take a lane's value wherever
+    the playhead is put. ``lanes`` maps a read surface to ``beat -> value``;
+    a surface with no lane reads ``static``. Every call is logged, so tests
+    assert on what was DISPATCHED, not just on the verdict."""
+
+    def __init__(self, *, lanes=None, static=0.5, latched=False,
+                 playing=False, refuse_seek_at=(), die_on_seek=None):
+        self.lanes = lanes or {}
+        self.static = static
+        self.latched = latched
+        self.playing = playing
+        self.refuse_seek_at = set(refuse_seek_at)
+        self.die_on_seek = die_on_seek
+        self.playhead = _ENTRY_BEAT
+        self.calls: list[tuple[str, str, dict]] = []
+        self.events: list[str] = []
+
+    def _value(self, surface):
+        lane = self.lanes.get(surface)
+        return lane(self.playhead) if lane is not None else self.static
+
+    def __call__(self, tool, action, params):
+        self.calls.append((tool, action, dict(params)))
+        self.events.append(f"{tool}.{action}")
+        if action == "back_to_arrangement":
+            raise AssertionError("the verifier must never try to clear the latch")
+        if (tool, action) == ("ableton_session", "info"):
+            return {
+                "back_to_arranger": self.latched,
+                "is_playing": self.playing,
+                "current_song_time": self.playhead,
+                "tempo": 120.0,
+                "master": {"volume": self._value("master volume"),
+                           "panning": 0.0},
+            }
+        if (tool, action) == ("ableton_session", "seek"):
+            beat = float(params["beat"])
+            seeks = sum(1 for c in self.calls if c[1] == "seek")
+            if self.die_on_seek is not None and seeks == self.die_on_seek:
+                raise ConnectionError("Live went away")
+            if beat in self.refuse_seek_at:
+                raise PerformVerifyRefused("beat is past the arrangement's extent")
+            self.playhead = beat
+            return {"song_time": beat, "settled_beats": beat}
+        if (tool, action) == ("ableton_track", "get_property"):
+            return {"value": self._value(
+                f"track {params['track_index']} {params['property']}")}
+        raise AssertionError(f"unexpected call {tool}.{action} {params}")
+
+    def seeks(self):
+        return [c[2]["beat"] for c in self.calls if c[1] == "seek"]
+
+
+def _recorded(eid, **extra):
+    return {"arc_id": eid, "automation_state": 1, "updates_written": 27,
+            "outcome": "recorded", **extra}
+
+
+def _curve_lane(planned_arc):
+    """A lane that holds exactly what was authored."""
+    bps = planned_arc["breakpoints"]
+    return lambda beat: sample_authored_curve(bps, beat)
+
+
+def _verify(planned, arcs, live, **kw):
+    batch = {"arcs": arcs, "record_tempo": 120.0, "arc_count": len(arcs)}
+    report = verify_perform_arcs(
+        planned_arcs=planned, batch_result=batch, call_fn=live, **kw,
+    )
+    return report, batch
+
+
+def test_verify_a_ramp_that_reads_flat_diverges_and_is_not_fingerprinted(
+    conn, song, session, master_arc,
+):
+    """The acceptance case: a lane stuck at the ramp's start value where a
+    0.85 → 0.4 ride was authored is reported as a divergence, not as the
+    handler's `recorded`, and the next push re-performs it."""
+    _, planned = _batch_arcs(_plan(conn, song, session))
+    live = _FakeLive(static=0.85)
+
+    report, batch = _verify(planned, [_recorded(master_arc)], live)
+
+    assert report.verdicts == {master_arc: VERIFY_DIVERGED}
+    assert "reads flat at 0.85" in report.diverged[0]
+    # R4: the message says what it read and where.
+    assert "master volume" in report.diverged[0]
+    warnings = push.apply_push_results(conn, [
+        {"key": f"perform_batch:{song}", "ok": True,
+         "tool": "ableton_automation", "result": batch},
+    ], session_id=session)
+    assert len(warnings) == 1
+    assert "diverged" in warnings[0]
+    assert Q.get_performed_automation(conn, master_arc, session) is None
+
+
+def test_verify_a_lane_tracking_the_curve_is_verified_and_fingerprinted(
+    conn, song, session, master_arc,
+):
+    _, planned = _batch_arcs(_plan(conn, song, session))
+    live = _FakeLive(lanes={"master volume": _curve_lane(planned[0])})
+
+    report, batch = _verify(planned, [_recorded(master_arc)], live)
+
+    assert report.verdicts == {master_arc: VERIFY_VERIFIED}
+    assert report.diverged == []
+    warnings = push.apply_push_results(conn, [
+        {"key": f"perform_batch:{song}", "ok": True,
+         "tool": "ableton_automation", "result": batch},
+    ], session_id=session)
+    assert warnings == []
+    assert Q.get_performed_automation(conn, master_arc, session) is not None
+
+
+def test_verify_samples_a_two_point_ramp_at_both_ends_and_the_middle(
+    conn, song, session, master_arc,
+):
+    """Sampling where a flat lane is most visibly wrong: for the 0-16 ramp
+    that is 0, 8 and 16, then back to where the playhead was found."""
+    _, planned = _batch_arcs(_plan(conn, song, session))
+    live = _FakeLive(lanes={"master volume": _curve_lane(planned[0])})
+
+    _verify(planned, [_recorded(master_arc)], live)
+
+    assert live.seeks() == [0.0, 8.0, 16.0, _ENTRY_BEAT]
+
+
+def test_verify_under_the_override_latch_issues_no_seek(
+    conn, song, session, master_arc,
+):
+    """R5: a latched set plays session clips, not the lanes, so every arc is
+    unverifiable and the transport is never touched. The fingerprint is not
+    withheld: the check could not look, which is no evidence against the
+    handler."""
+    _, planned = _batch_arcs(_plan(conn, song, session))
+    live = _FakeLive(latched=True, static=0.85)
+
+    report, batch = _verify(planned, [_recorded(master_arc)], live)
+
+    assert report.verdicts == {master_arc: VERIFY_UNVERIFIABLE}
+    assert live.seeks() == []
+    assert [c[1] for c in live.calls] == ["info"]
+    assert any("Back to Arrangement" in n for n in report.notes)
+    assert push.apply_push_results(conn, [
+        {"key": f"perform_batch:{song}", "ok": True,
+         "tool": "ableton_automation", "result": batch},
+    ], session_id=session) == []
+    assert Q.get_performed_automation(conn, master_arc, session) is not None
+
+
+def test_verify_never_tries_to_clear_the_latch(conn, song, session, master_arc):
+    """Live 12.x ignores the API clear — only the GUI button works — so a
+    `back_to_arrangement` call here would be a fix the platform cannot honour.
+    The fake raises if one arrives; this pins that none does."""
+    _, planned = _batch_arcs(_plan(conn, song, session))
+    live = _FakeLive(latched=True)
+
+    _verify(planned, [_recorded(master_arc)], live)
+
+    assert all(c[1] != "back_to_arrangement" for c in live.calls)
+
+
+def test_verify_refuses_to_seek_a_playing_transport(
+    conn, song, session, master_arc,
+):
+    _, planned = _batch_arcs(_plan(conn, song, session))
+    live = _FakeLive(playing=True)
+
+    report, _ = _verify(planned, [_recorded(master_arc)], live)
+
+    assert report.verdicts == {master_arc: VERIFY_UNVERIFIABLE}
+    assert live.seeks() == []
+
+
+def test_verify_states_its_cost_before_the_first_seek(
+    conn, song, session, master_arc,
+):
+    """R1: the transport cost is said before it is incurred."""
+    _, planned = _batch_arcs(_plan(conn, song, session))
+    live = _FakeLive(lanes={"master volume": _curve_lane(planned[0])})
+    notices: list[str] = []
+
+    def notice(msg):
+        notices.append(msg)
+        live.events.append("NOTICE")
+
+    _verify(planned, [_recorded(master_arc)], live, notice_fn=notice)
+
+    assert len(notices) == 1
+    assert "3 seek(s)" in notices[0]
+    assert f"beat {_ENTRY_BEAT:g}" in notices[0]
+    assert live.events.index("NOTICE") < live.events.index("ableton_session.seek")
+
+
+def test_verify_returns_the_playhead_when_the_connection_dies_midway(
+    conn, song, session, master_arc,
+):
+    """R7: the restore runs on the failure path too, and a lost connection
+    costs the verdict — never the perform result, which still applies."""
+    _, planned = _batch_arcs(_plan(conn, song, session))
+    live = _FakeLive(die_on_seek=2)
+
+    report, batch = _verify(planned, [_recorded(master_arc)], live)
+
+    assert live.calls[-1] == ("ableton_session", "seek",
+                              {"bar": 1, "beat": _ENTRY_BEAT})
+    assert report.verdicts == {master_arc: VERIFY_UNVERIFIABLE}
+    assert "ConnectionError" in batch["arcs"][0]["verification"]["detail"]
+    assert push.apply_push_results(conn, [
+        {"key": f"perform_batch:{song}", "ok": True,
+         "tool": "ableton_automation", "result": batch},
+    ], session_id=session) == []
+
+
+def test_verify_returns_the_playhead_on_success(conn, song, session, master_arc):
+    _, planned = _batch_arcs(_plan(conn, song, session))
+    live = _FakeLive(lanes={"master volume": _curve_lane(planned[0])})
+
+    _verify(planned, [_recorded(master_arc)], live)
+
+    assert live.playhead == _ENTRY_BEAT
+    assert live.calls[-1] == ("ableton_session", "seek",
+                              {"bar": 1, "beat": _ENTRY_BEAT})
+
+
+def test_verify_does_not_report_a_ramp_shorter_than_one_tick(
+    conn, song, session, master,
+):
+    """R6: a 0.25-beat ramp at 120 BPM is 125 ms, under the recorder's 400 ms
+    tick. The recorder lands it as a step a tick late; that is the sub-tick
+    warning's to name (#475), and a divergence here would double-report it.
+    The reads also cannot tell that arc from a flat lane, so it is honestly
+    unverifiable rather than verified."""
+    eid = M.create_envelope(
+        conn, song_id=song, target_kind="mixer_volume", target_track_id=master,
+    )
+    M.replace_breakpoints(conn, envelope_id=eid, breakpoints=[
+        {"time_beats": 0.0, "value": 0.0},
+        {"time_beats": 0.25, "value": 1.0},
+        {"time_beats": 8.0, "value": 1.0},
+    ])
+    _, planned = _batch_arcs(_plan(conn, song, session))
+    # The recorder's rendition: the step lands one tick (0.8 beat) late.
+    live = _FakeLive(lanes={"master volume": lambda b: 0.0 if b < 0.8 else 1.0})
+
+    report, _ = _verify(planned, [_recorded(eid)], live)
+
+    assert report.verdicts[eid] != VERIFY_DIVERGED
+    assert report.verdicts[eid] == VERIFY_UNVERIFIABLE
+
+
+def test_verify_reads_only_arcs_the_handler_reports_recorded(
+    conn, song, session, master_arc, linked_group,
+):
+    """An arc the handler already refused is left alone: its fingerprint is
+    unwritten either way, and reading it back would spend seeks for nothing."""
+    g_eid = M.create_envelope(
+        conn, song_id=song, target_kind="mixer_volume",
+        target_track_id=linked_group,
+    )
+    _two_point_ramp(conn, g_eid)
+    _, planned = _batch_arcs(_plan(conn, song, session))
+    by_id = {a["arc_id"]: a for a in planned}
+    live = _FakeLive(lanes={"master volume": _curve_lane(by_id[master_arc])})
+    unverified = {"arc_id": g_eid, "automation_state": 1,
+                  "updates_written": 0, "outcome": "unverified"}
+
+    report, batch = _verify(planned, [_recorded(master_arc), unverified], live)
+
+    assert report.verdicts == {master_arc: VERIFY_VERIFIED}
+    assert "verification" not in batch["arcs"][1]
+    assert not any(c[1] == "get_property" for c in live.calls)
+
+
+def test_verify_a_refused_seek_costs_only_the_arc_that_asked(
+    conn, song, session, master_arc, linked_group,
+):
+    """A seek Live refuses (a beat past the arrangement's extent) leaves that
+    arc unverifiable; the connection is fine, so the rest are still read."""
+    g_eid = M.create_envelope(
+        conn, song_id=song, target_kind="mixer_volume",
+        target_track_id=linked_group,
+    )
+    M.replace_breakpoints(conn, envelope_id=g_eid, breakpoints=[
+        {"time_beats": 100.0, "value": 0.2},
+        {"time_beats": 108.0, "value": 0.9},
+    ])
+    _, planned = _batch_arcs(_plan(conn, song, session))
+    by_id = {a["arc_id"]: a for a in planned}
+    live = _FakeLive(
+        lanes={"master volume": _curve_lane(by_id[master_arc]),
+               "track 3 volume": _curve_lane(by_id[g_eid])},
+        refuse_seek_at={104.0},
+    )
+
+    report, _ = _verify(planned, [_recorded(master_arc), _recorded(g_eid)], live)
+
+    assert report.verdicts == {
+        master_arc: VERIFY_VERIFIED, g_eid: VERIFY_UNVERIFIABLE,
+    }
+    assert 108.0 not in live.seeks()  # nothing more is spent on that arc
+    assert live.seeks()[-1] == _ENTRY_BEAT
+
+
+def test_verify_reads_a_group_track_through_its_own_mixer(
+    conn, song, session, linked_group,
+):
+    """The read addresses what the write addressed: a group's volume is read
+    from ITS track index, and a lane off the curve there diverges."""
+    g_eid = M.create_envelope(
+        conn, song_id=song, target_kind="mixer_volume",
+        target_track_id=linked_group,
+    )
+    _two_point_ramp(conn, g_eid)
+    _, planned = _batch_arcs(_plan(conn, song, session))
+    live = _FakeLive(lanes={"track 3 volume": lambda b: 0.1 + 0.001 * b})
+
+    report, _ = _verify(planned, [_recorded(g_eid)], live)
+
+    assert report.verdicts == {g_eid: VERIFY_DIVERGED}
+    reads = [c for c in live.calls if c[1] == "get_property"]
+    assert reads and all(
+        c[2] == {"track_index": 3, "property": "volume"} for c in reads
+    )
+
+
+# --- the executor and CLI plumbing ------------------------------------------
+
+
+class _Resp:
+    def __init__(self, ok, result=None, error=None):
+        self.ok, self.result, self.error, self.hint = ok, result, error, None
+
+
+def _execute_send_fn(live, master_arc_id):
+    """Adapt a `_FakeLive` to execute_push's `send_fn(Request)` contract, with
+    a perform_batch that reports the master arc recorded."""
+    log: list[str] = []
+
+    def send(req, **_kwargs):
+        log.append(req.action)
+        if req.tool == "ableton_automation" and req.action == "perform_batch":
+            return _Resp(True, {
+                "arcs": [_recorded(a["arc_id"]) for a in req.params["arcs"]],
+                "arc_count": len(req.params["arcs"]),
+                "record_tempo": 120.0,
+            })
+        try:
+            return _Resp(True, live(req.tool, req.action, req.params))
+        except PerformVerifyRefused as exc:
+            return _Resp(False, error=str(exc))
+
+    send.log = log
+    return send
+
+
+def test_execute_with_verify_perform_marks_a_diverged_arc_incomplete(
+    conn, song, session, master_arc, tmp_path,
+):
+    from hallucinote.sync import push_execute
+
+    send = _execute_send_fn(_FakeLive(static=0.85), master_arc)
+    result = push_execute.execute_push(
+        conn=conn, song_id=song, session_id=session, state_dir=tmp_path,
+        send_fn=send, only="performed_automation", verify_perform=True,
+    )
+
+    assert result.outcome == "incomplete"
+    phase = next(p for p in result.phases if p.name == "performed_automation")
+    assert phase.status == "incomplete"
+    assert any(master_arc in r and "DIVERGED" in r for r in phase.blocked_reasons)
+    # The cost was stated, and the verification's own tally reached the report.
+    assert any("up to 1 arc(s)" in w for w in result.warnings)
+    assert any("1 diverged" in w for w in result.warnings)
+    assert Q.get_performed_automation(conn, master_arc, session) is None
+
+
+def test_execute_without_the_flag_never_seeks(
+    conn, song, session, master_arc, tmp_path,
+):
+    """Default off: no read-back, no transport held, the perform stands."""
+    from hallucinote.sync import push_execute
+
+    send = _execute_send_fn(_FakeLive(static=0.85), master_arc)
+    result = push_execute.execute_push(
+        conn=conn, song_id=song, session_id=session, state_dir=tmp_path,
+        send_fn=send, only="performed_automation",
+    )
+
+    assert "seek" not in send.log and "info" not in send.log
+    assert result.outcome == "ok"
+    assert Q.get_performed_automation(conn, master_arc, session) is not None
+
+
+def test_cli_execute_forwards_verify_perform(
+    conn, song, session, tmp_path, monkeypatch,
+):
+    from hallucinote.sync import push_cli, push_execute
+
+    seen: dict = {}
+
+    def fake_execute(**kwargs):
+        seen.update(kwargs)
+        return push_execute.ExecuteResult(
+            outcome="ok", exit_code=0, phase_halted=None,
+        )
+
+    monkeypatch.setattr(push_execute, "execute_push", fake_execute)
+    db_path = tmp_path / "perform.db"
+    base = ["execute", session, "--db", str(db_path), "--no-coherence-check"]
+
+    assert push_cli.main([*base, "--verify-perform"]) == 0
+    assert seen["verify_perform"] is True
+    seen.clear()
+    assert push_cli.main(base) == 0
+    assert seen["verify_perform"] is False

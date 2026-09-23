@@ -1181,6 +1181,7 @@ def _cmd_execute(args: argparse.Namespace) -> int:
             actor="sync",
             reason=args.reason or f"push_cli execute (session={args.session_id})",
             perform_slowdown_factor=args.perform_slowdown,
+            verify_perform=args.verify_perform,
             only=only,
             start_at=start_at,
             stop_after=stop_after,
@@ -1681,6 +1682,18 @@ def main(argv: list[str] | None = None) -> int:
              "song tempo so the fixed tick rate lays down FACTOR× more "
              "breakpoints per beat (costs FACTOR× wall-clock). Default 1.0 = "
              "off. Only affects the performed_automation phase.",
+    )
+    # #478: opt-in, because it holds Live's transport for work the operator
+    # must ask for. The cost is stated before the pass when it is on.
+    p_exec.add_argument(
+        "--verify-perform", action="store_true", default=False,
+        dest="verify_perform",
+        help="after the realtime perform, read each recorded arc back from "
+             "Live at 3 beats inside its span and compare it with the "
+             "authored curve. Costs one seek per sampled beat (the transport "
+             "stays stopped; the playhead moves and is returned). A diverged "
+             "arc is re-performed on the next push and marks the push "
+             "INCOMPLETE. Default off.",
     )
     # PSH-2R7K: phase-targeting. Run a scoped slice of the phase sequence so
     # recovery from a halt is one command instead of a full replay (incl. the

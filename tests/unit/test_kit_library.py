@@ -261,6 +261,82 @@ def test_forget_one_entry_and_the_whole_cache(cache):
     assert KL.forget(None, path=cache) is False
 
 
+
+# --- record_snapshot: recording an accepted snapshot ---------------------------
+
+KIT_909 = {"root": "drums", "pattern": "Kit-Core 909"}
+
+
+def _snapshot(*devices, master_devices=(), returns=()):
+    return {
+        "captured_at": "2026-09-23T12:00:00Z",
+        "song": {"master": {"devices": list(master_devices)}},
+        "returns": list(returns),
+        "tracks": [{"index": 1, "name": "Drums", "devices": list(devices)}],
+    }
+
+
+def _rack(pads, **ident):
+    d = {"index": 1, "class": "Drum Rack", "name": "Kit-Core 909"}
+    d.update(ident)
+    if pads is not None:
+        d["drum_pads"] = pads
+    return d
+
+
+def test_record_snapshot_reads_identity_from_the_snapshot(cache):
+    snap = _snapshot(_rack(PADS_A, preset_query=dict(KIT_909)))
+    results = KL.record_snapshot(snap, source_song="song-a", path=cache)
+    identity = KL.kit_identity({"preset_query": KIT_909})
+    assert results == [
+        {"identity": identity, "label": "Kit-Core 909", "status": "new"},
+    ]
+    entry = KL.lookup(identity, path=cache)
+    assert entry["tier"] == KL.TIER_PRESET_QUERY
+    assert entry["source_song"] == "song-a"
+    assert entry["captured_at"] == "2026-09-23T12:00:00Z"
+    assert KL.record_snapshot(snap, source_song="song-a", path=cache)[0]["status"] \
+        == "unchanged"
+
+
+def test_record_snapshot_walks_tracks_returns_and_master(cache):
+    snap = _snapshot(
+        _rack(PADS_A, browser_path=["Drums", "A.adg"]),
+        master_devices=[_rack(PADS_B, browser_path=["Drums", "M.adg"])],
+        returns=[{"index": 1, "devices": [_rack(PADS_A, browser_path=["Drums", "R.adg"])]}],
+    )
+    statuses = [r["status"] for r in KL.record_snapshot(snap, source_song=None, path=cache)]
+    assert statuses == ["new", "new", "new"]
+    assert len(KL.read_cache(cache)["kits"]) == 3
+
+
+def test_record_snapshot_skips_what_it_cannot_record(cache):
+    """An unnamed rack and a rack with invalid pads are reported, not written,
+    and neither stops the rest of the snapshot from recording."""
+    bad = [{"chain_name": "A", "midi_note": 36}, {"chain_name": "B", "midi_note": 36}]
+    snap = _snapshot(
+        _rack(PADS_A, name="Drum Rack"),
+        _rack(bad, preset_query="Drums/Broken"),
+        _rack(None, preset_query="Drums/Padless"),
+        _rack(PADS_B, preset_query=dict(KIT_909)),
+    )
+    results = KL.record_snapshot(snap, source_song="s", path=cache)
+    assert [r["status"].split(":")[0] for r in results] == [
+        "no identity", "invalid", "new",
+    ]
+    assert list(KL.read_cache(cache)["kits"]) == [
+        KL.kit_identity({"preset_query": KIT_909}),
+    ]
+
+
+def test_record_snapshot_refuses_an_unreadable_library_before_writing(cache):
+    cache.parent.mkdir(parents=True)
+    cache.write_text("{broken")
+    with pytest.raises(ValueError, match="unreadable"):
+        KL.record_snapshot(_snapshot(_rack(PADS_A)), source_song="s", path=cache)
+    assert cache.read_text() == "{broken"
+
+
 # --- CLI -------------------------------------------------------------------------
 
 
@@ -286,6 +362,82 @@ def test_cli_list_and_forget(cache, monkeypatch, capsys):
     assert KL._main(["list"]) == 1
     assert "unreadable" in capsys.readouterr().err
     assert KL._main(["forget", "--all"]) == 0
+    assert not cache.exists()
+
+
+
+def _write_song_snapshot(root: Path, slug: str, snap: dict, name="captured_session.json"):
+    song_dir = root / "songs" / slug
+    song_dir.mkdir(parents=True, exist_ok=True)
+    path = song_dir / name
+    path.write_text(json.dumps(snap))
+    return path
+
+
+def test_cli_record_takes_the_song_from_the_canonical_snapshot_dir(
+    cache, tmp_path, monkeypatch, capsys,
+):
+    monkeypatch.setattr(KL, "cache_path", lambda: cache)
+    snap = _snapshot(_rack(PADS_A, preset_query=dict(KIT_909)))
+    path = _write_song_snapshot(tmp_path, "song-a", snap)
+    assert KL._main(["record", str(path)]) == 0
+    out = capsys.readouterr().out
+    assert "song song-a" in out and "new" in out
+    identity = KL.kit_identity({"preset_query": KIT_909})
+    assert KL.lookup(identity, path=cache)["source_song"] == "song-a"
+
+
+def test_cli_record_song_flag_wins_and_other_files_guess_no_song(
+    cache, tmp_path, monkeypatch, capsys,
+):
+    """`--song` names the source; a snapshot at any other filename (an
+    `--output` escape hatch, a scratch copy) records no song rather than a
+    directory name that means nothing."""
+    monkeypatch.setattr(KL, "cache_path", lambda: cache)
+    identity = KL.kit_identity({"preset_query": KIT_909})
+    scratch = tmp_path / "scratch" / "capture.json"
+    scratch.parent.mkdir()
+    scratch.write_text(json.dumps(_snapshot(_rack(PADS_A, preset_query=dict(KIT_909)))))
+    assert KL._main(["record", str(scratch)]) == 0
+    assert KL.lookup(identity, path=cache)["source_song"] is None
+
+    snap_b = _snapshot(_rack(PADS_B, preset_query=dict(KIT_909)))
+    path = _write_song_snapshot(tmp_path, "dir-name", snap_b)
+    with pytest.warns(UserWarning, match="different pads"):
+        assert KL._main(["record", str(path), "--song", "song-b"]) == 0
+    assert KL.lookup(identity, path=cache)["source_song"] == "song-b"
+
+
+def test_cli_record_refuses_a_pending_refresh(cache, tmp_path, monkeypatch, capsys):
+    """A `.refresh.json` is the capture the author has not accepted yet."""
+    monkeypatch.setattr(KL, "cache_path", lambda: cache)
+    snap = _snapshot(_rack(PADS_A, preset_query=dict(KIT_909)))
+    path = _write_song_snapshot(
+        tmp_path, "song-a", snap, name="captured_session.refresh.json",
+    )
+    assert KL._main(["record", str(path)]) == 2
+    assert "pending refresh" in capsys.readouterr().err
+    assert not cache.exists()
+
+
+def test_cli_record_errors(cache, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(KL, "cache_path", lambda: cache)
+    assert KL._main(["record"]) == 2
+    assert KL._main(["record", "a.json", "b.json"]) == 2
+    assert KL._main(["record", "a.json", "--song"]) == 2
+    assert KL._main(["record", str(tmp_path / "missing.json")]) == 2
+    path = _write_song_snapshot(tmp_path, "song-a", _snapshot(_rack(PADS_A)))
+    cache.parent.mkdir(parents=True)
+    cache.write_text("{corrupt")
+    capsys.readouterr()
+    assert KL._main(["record", str(path)]) == 1
+    assert "nothing recorded" in capsys.readouterr().err
+    assert cache.read_text() == "{corrupt"
+
+    empty = _write_song_snapshot(tmp_path, "song-b", _snapshot(_rack(None)))
+    cache.unlink()
+    assert KL._main(["record", str(empty)]) == 0
+    assert "no captured drum-pad layouts" in capsys.readouterr().out
     assert not cache.exists()
 
 

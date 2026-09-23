@@ -24,9 +24,12 @@ pad layout is the same kind of fact about the same kind of thing:
   :func:`read_cache` — loudly, so it never reads as "no kits" — and every
   caller catches that, warns, and falls back to the song's own mappings.
 
-- **Filled by capture only.** There is no refresh walk: every mapping that
-  reaches the library came through
-  :func:`hallucinote.capture.assemble_snapshot_via_probes`.
+- **Filled by accepted captures only.** There is no refresh walk: every
+  mapping that reaches the library came from a ``captured_session.json`` the
+  author accepted, through :func:`record_snapshot` (``hallucinote kits record``,
+  which ``/song-snapshot`` runs once the canonical file is written). A capture
+  is only a candidate until then: one recorded before the author sees its diff
+  would seed other songs from a layout they went on to reject.
 
 Kit identity (:func:`kit_identity`) is one derivation over three ranked tiers,
 never ``preset_uri`` (it carries a per-machine Live ``FileId``, so the same kit
@@ -390,12 +393,137 @@ def forget(identity: str | None, *, path: Path | None = None) -> bool:
     return True
 
 
+def _snapshot_drum_racks(snapshot: Mapping[str, Any]) -> Iterable[Mapping[str, Any]]:
+    """Every device in a snapshot that carries captured ``drum_pads``."""
+    parents = list(snapshot.get("tracks") or []) + list(snapshot.get("returns") or [])
+    master = (snapshot.get("song") or {}).get("master")
+    if master:
+        parents.append(master)
+    for parent in parents:
+        for d in parent.get("devices") or []:
+            if d.get("drum_pads"):
+                yield d
+
+
+def record_snapshot(
+    snapshot: Mapping[str, Any],
+    *,
+    source_song: str | None,
+    path: Path | None = None,
+) -> list[dict[str, Any]]:
+    """Record every captured Drum Rack of an ACCEPTED snapshot in the library.
+
+    Call this only once the snapshot is the song's canonical
+    ``captured_session.json``: the library seeds other songs, so a capture the
+    author has not accepted must never reach it. The identity is read from the
+    snapshot itself, which carries ``preset_query`` / ``browser_path`` forward
+    from the song's prior snapshot — the live walk alone only sees the weak
+    name tier.
+
+    Returns one ``{"identity", "label", "status"}`` per rack that carries pads:
+    ``status`` is :func:`record`'s result, ``"no identity"`` for a rack with no
+    usable identity (unnamed, no preset selector — the name Live gives every
+    unnamed rack would make them all one kit), or ``"invalid: <why>"`` for pads
+    that fail :func:`normalize_mappings`; neither of those is written.
+
+    Raises ``ValueError`` when the existing library is unreadable, before
+    anything is written, and ``OSError`` when it cannot be written.
+    """
+    p = path or cache_path()
+    read_cache(p)  # an unreadable library fails here, not halfway through
+    results: list[dict[str, Any]] = []
+    for d in _snapshot_drum_racks(snapshot):
+        label = d.get("name") or None
+        identity = kit_identity(d)
+        if identity is None:
+            results.append({"identity": None, "label": label, "status": "no identity"})
+            continue
+        try:
+            normalize_mappings(d["drum_pads"])
+        except ValueError as exc:
+            results.append(
+                {"identity": identity, "label": label, "status": f"invalid: {exc}"}
+            )
+            continue
+        status = record(
+            identity, d["drum_pads"],
+            source_song=source_song,
+            captured_at=snapshot.get("captured_at"),
+            label=label,
+            path=p,
+        )
+        results.append({"identity": identity, "label": label, "status": status})
+    return results
+
+
 # --- CLI -------------------------------------------------------------------------
+
+# The one filename whose directory is a song: `songs/<slug>/captured_session.json`.
+_CANONICAL_SNAPSHOT = "captured_session.json"
 
 
 def _usage() -> int:
-    print(f"usage: {_CLI} list\n       {_CLI} forget <identity>|--all")
+    print(
+        f"usage: {_CLI} list\n"
+        f"       {_CLI} record <captured_session.json> [--song <name>]\n"
+        f"       {_CLI} forget <identity>|--all"
+    )
     return 2
+
+
+def _cmd_record(rest: list[str]) -> int:
+    """``kits record <snapshot> [--song <name>]``: record an accepted snapshot.
+
+    The source song is ``--song``, else the directory of a canonical
+    ``captured_session.json``; any other file records no song rather than a
+    guessed one. A pending ``.refresh.json`` is refused: it is exactly the
+    not-yet-accepted capture the library must not see.
+    """
+    song: str | None = None
+    args = list(rest)
+    if "--song" in args:
+        i = args.index("--song")
+        if i + 1 >= len(args) or not args[i + 1]:
+            return _usage()
+        song = args[i + 1]
+        del args[i:i + 2]
+    if len(args) != 1 or args[0].startswith("-"):
+        return _usage()
+    snap_path = Path(args[0])
+    if snap_path.name.endswith(".refresh.json"):
+        print(
+            f"kits record: {snap_path} is a pending refresh, not an accepted "
+            "snapshot. Record the song's captured_session.json once the "
+            "refresh has been merged over it.",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        snapshot = json.loads(snap_path.read_text())
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+        print(f"kits record: cannot read snapshot {snap_path} ({exc})", file=sys.stderr)
+        return 2
+    if not isinstance(snapshot, dict):
+        print(f"kits record: {snap_path} is not a snapshot object", file=sys.stderr)
+        return 2
+    if song is None and snap_path.name == _CANONICAL_SNAPSHOT:
+        song = snap_path.resolve().parent.name
+    try:
+        results = record_snapshot(snapshot, source_song=song)
+    except (ValueError, OSError) as exc:
+        print(
+            f"kits record: nothing recorded ({exc}). The snapshot itself is "
+            "unaffected; only reuse by other songs on this machine is.",
+            file=sys.stderr,
+        )
+        return 1
+    if not results:
+        print(f"kits record: {snap_path} carries no captured drum-pad layouts")
+        return 0
+    print(f"kits record: {snap_path} (song {song or '?'}) -> {cache_path()}")
+    for r in results:
+        print(f"  {r['status']:<10} {r['identity'] or '-'}  {r['label'] or '?'}")
+    return 0
 
 
 def _main(argv: list[str]) -> int:
@@ -410,7 +538,7 @@ def _main(argv: list[str]) -> int:
             return 1
         kits = (cache or empty_cache())["kits"]
         if not kits:
-            print(f"kit library {cache_path()}: no kits yet (capture fills it)")
+            print(f"kit library {cache_path()}: no kits yet (accepted captures fill it)")
             return 0
         print(f"kit library {cache_path()}: {len(kits)} kit(s)")
         for identity in sorted(kits, key=lambda i: (kits[i].get("label") or "", i)):
@@ -424,6 +552,8 @@ def _main(argv: list[str]) -> int:
                 f"{superseded}{weak}"
             )
         return 0
+    if cmd == "record":
+        return _cmd_record(rest)
     if cmd == "forget" and len(rest) == 1:
         target = None if rest[0] == "--all" else rest[0]
         try:

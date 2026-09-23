@@ -84,7 +84,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from hallucinote import kit_library
 from hallucinote.analyzer_identity import is_analyzer_device
 from hallucinote.db import mutations as M, queries as Q
 
@@ -2318,7 +2317,6 @@ def _exclude_untouched_scaffold_returns(
 def assemble_snapshot_via_probes(
     probe, *, old_snapshot: dict[str, Any] | None = None,
     song_dir: Path | None = None,
-    kit_cache: Path | None = None,
 ) -> dict[str, Any]:
     """Deterministically build a full ``captured_session.json`` snapshot by
     walking the live set in code — the in-code successor to the
@@ -2359,11 +2357,11 @@ def assemble_snapshot_via_probes(
     ``compile_snapshot`` ever sees, so a caller assembling from probe results
     it gathered by hand keeps whatever it probed.
 
-    Every Drum Rack whose pads were captured is also recorded in the
-    machine-local kit library (``kit_cache``, default
-    :func:`hallucinote.kit_library.cache_path`), so another song on this
-    machine that loads the same kit can seed its mapping without its own
-    ``pad_info`` run. See :func:`_record_captured_kits`.
+    Pure: nothing is written, the kit library included. A capture is only a
+    candidate until the caller accepts it, so the captured Drum Racks reach the
+    library where the snapshot is accepted
+    (:func:`hallucinote.kit_library.record_snapshot`, run by
+    ``hallucinote kits record``), never here.
     """
     info = probe("ableton_session", "info")
     # #536: every device whose sidechain is armed on a surface Live exposes no
@@ -2500,57 +2498,7 @@ def assemble_snapshot_via_probes(
         # portable seed + by-ear nested deltas (param_overrides) instead of the
         # fresh full chains dump (which drops the seed + the preset's timbre).
         preserve_preset_overrides(old_snapshot, snapshot)
-    # After the preserve pass, not at the `pad_info` probe: the kit's portable
-    # identity (`preset_query`, `browser_path`) is carried forward from the old
-    # snapshot, so at the probe only the weak name tier exists.
-    _record_captured_kits(
-        snapshot,
-        source_song=song_dir.name if song_dir is not None else None,
-        path=kit_cache,
-    )
     return snapshot
-
-
-def _record_captured_kits(
-    snapshot: dict[str, Any], *, source_song: str | None, path: Path | None,
-) -> None:
-    """Record each captured Drum Rack's ``drum_pads`` in the kit library.
-
-    Never blocking: the snapshot is the deliverable and the library is a
-    convenience, so an unreadable or unwritable library warns once and stops
-    recording rather than failing the capture. A rack with no usable identity
-    (unnamed, no preset selector) is skipped — the name Live gives every
-    unnamed rack would make them all one kit.
-    """
-    parents = list(snapshot.get("tracks") or []) + list(snapshot.get("returns") or [])
-    master = (snapshot.get("song") or {}).get("master")
-    if master:
-        parents.append(master)
-    for parent in parents:
-        for d in parent.get("devices") or []:
-            pads = d.get("drum_pads")
-            if not pads:
-                continue
-            identity = kit_library.kit_identity(d)
-            if identity is None:
-                continue
-            try:
-                kit_library.record(
-                    identity, pads,
-                    source_song=source_song,
-                    captured_at=snapshot.get("captured_at"),
-                    label=d.get("name") or None,
-                    path=path,
-                )
-            except (ValueError, OSError) as exc:
-                warnings.warn(
-                    f"capture: captured drum kits were not added to the kit "
-                    f"library ({exc}). The snapshot is complete; only reuse by "
-                    "other songs on this machine is affected.",
-                    UserWarning,
-                    stacklevel=3,
-                )
-                return
 
 
 # ---------------------------------------------------------------------------

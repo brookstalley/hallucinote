@@ -137,4 +137,4 @@ source the mapper, writer, and verify all read. No `.ascl` parser ships (pull-fr
   `verify-api` probe against a real loaded tuning, before any column or writer is locked
   (foreign-API discipline). This is the sole gap between Medium and High confidence.
 - **Blocking precondition:** the MCP↔Remote-Script version mismatch must be reconciled
-  (`/ableton-mcp-install` + restart Live) before any LOM read is trustworthy.
+  (`/ableton-mode-switch` + restart Live) before any LOM read is trustworthy.

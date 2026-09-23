@@ -53,7 +53,7 @@ badly, because it is exactly the thing a contributor forgets to bump. The finger
 cannot be forgotten.
 
 *What it costs.* Any wire-shape edit invalidates it, so contributors must re-vendor
-(`/hallucinote:ableton-mcp-install`) and **fully restart Live**. That friction is
+(`/hallucinote:ableton-mode-switch`) and **fully restart Live**. That friction is
 intentional — the alternative was silent drift.
 
 **The plugin and engine are versioned by semver** (currently **1.7.1**, in

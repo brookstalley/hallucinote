@@ -494,7 +494,8 @@ env, one source. See [`docs/engine-pin.md`](engine-pin.md).
   `handlers/display_value.py` (DPP-7H2K) and `handlers/render.py` (SNP-8R4K). The
   `ableton://server/info` resource added by INS-3W8P is *outside* the fingerprint paths
   (`resources/`), so it did not contribute — but the release as a whole flips it.
-  **Marketplace consumers must `/ableton-mcp-install` + restart Live for v0.9.7.**
+  **Marketplace consumers must `/ableton-mcp-install` + restart Live for v0.9.7.** (A
+  record of that release; today's re-vendor is `/ableton-mode-switch`.)
 - **Tag:** `v0.9.7` (annotated) on the `main`-merge commit.
 
 ## Hotfix / rollback

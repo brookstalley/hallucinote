@@ -280,7 +280,8 @@ def test_structural_skill_has_analyzer_autoload_postlude(skill_name):
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 _REMEDIATION_WORDS = re.compile(
-    r"mismatch|re-?vendor|stale|outdated|out of date|re-?run|drift|refresh", re.I,
+    r"mismatch|re-?vendor|stale|outdated|out of date|re-?run|drift|refresh|restart",
+    re.I,
 )
 # Guidance surfaces: what a user or an agent reads to decide what to do next.
 # Records (archives, change-logs, completed operator-verification sittings, the
@@ -290,6 +291,11 @@ _GUIDANCE = (
     ("skills", "*/SKILL.md"), ("hallucinote_mcp/src", "**/*.py"),
     ("hallucinote_mcp/src", "**/*.md"), ("src", "**/*.py"),
     ("tests/integration", "*.md"), (".prawduct/artifacts", "*.md"),
+)
+# A first install (or a missing Remote Script / analyzer, or deploying the
+# analyzer patch) IS /ableton-mcp-install's job, restart and all.
+_FIRST_INSTALL_CONTEXT = re.compile(
+    r"\bfirst\b|missing|set up|setup|installing|installs|deploy|assign", re.I,
 )
 # The three skills that legitimately discuss the first install beside the switch.
 _OWNS_THE_DISTINCTION = (
@@ -305,11 +311,27 @@ def stale_install_remediations(root: pathlib.Path) -> list[str]:
     for base, pattern in _GUIDANCE:
         for path in sorted((root / base).glob(pattern)):
             rel = path.relative_to(root).as_posix()
-            if "/archive/" in rel or "__pycache__" in rel or rel.startswith(_OWNS_THE_DISTINCTION):
+            if ("/archive/" in rel or "__pycache__" in rel
+                    or rel.startswith(_OWNS_THE_DISTINCTION)
+                    # a release plan is a dated record of that release's steps
+                    or path.name.startswith("release-plan-")):
                 continue
-            for n, line in enumerate(path.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
-                if ("ableton-mcp-install" in line and "ableton-mode-switch" not in line
-                        and _REMEDIATION_WORDS.search(line)):
+            lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
+            for n, line in enumerate(lines, 1):
+                if "ableton-mcp-install" not in line:
+                    continue
+                # Prose here is hard-wrapped, so the remediation word can sit on
+                # the line before or after the command: judge the neighbouring
+                # lines of the same paragraph (a blank line ends it).
+                window_lines = [line]
+                if n >= 2 and lines[n - 2].strip():
+                    window_lines.insert(0, lines[n - 2])
+                if n < len(lines) and lines[n].strip():
+                    window_lines.append(lines[n])
+                window = " ".join(window_lines)
+                if ("ableton-mode-switch" not in window
+                        and _REMEDIATION_WORDS.search(window)
+                        and not _FIRST_INSTALL_CONTEXT.search(window)):
                     hits.append(f"{rel}:{n}: {line.strip()}")
     return hits
 
@@ -326,9 +348,25 @@ def test_the_remediation_lock_catches_a_stale_pointer(tmp_path):
     docs.mkdir()
     (docs / "guide.md").write_text(
         "On a version mismatch, re-run `/ableton-mcp-install` and restart Live.\n"
+        "\n"
         "For a first install, run `/ableton-mcp-install`.\n",
         encoding="utf-8",
     )
     assert stale_install_remediations(tmp_path) == [
         "docs/guide.md:1: On a version mismatch, re-run `/ableton-mcp-install` and restart Live."
+    ]
+
+
+def test_the_remediation_lock_reads_across_a_wrapped_line(tmp_path):
+    """Hard-wrapped prose puts the remediation word on a neighbouring line; the
+    lock must still see the pair."""
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "guide.md").write_text(
+        "After a fingerprint flip, contributors must re-vendor\n"
+        "(`/ableton-mcp-install`) and fully restart Live.\n",
+        encoding="utf-8",
+    )
+    assert [h.split(": ", 1)[0] for h in stale_install_remediations(tmp_path)] == [
+        "docs/guide.md:2"
     ]

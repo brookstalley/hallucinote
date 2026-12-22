@@ -132,3 +132,10 @@ examples/*/_capture/
 .prawduct/.test-report.xml.scope.json
 .prawduct/.critic-review-dispatch.json
 .prawduct/.pr-review-dispatch.json
+
+# Prawduct session files
+.prawduct/.native-reviews/
+.prawduct/.pr-body.md
+.prawduct/**/*.prawduct.tmp
+.prawduct/.session-activity.json
+.prawduct/.turn-anchor.json

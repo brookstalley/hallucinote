@@ -35,6 +35,8 @@ def _curve_from(ltas: np.ndarray, *, genre: str = "pink", n_tracks: int = 30) ->
         p25_db=tuple(float(v) - 1.0 for v in db),
         p75_db=tuple(float(v) + 1.0 for v in db),
         code_version="test",
+        format_version=R.CURVE_FORMAT_VERSION,
+        window=R.ltas_settings(),
     )
 
 
@@ -130,6 +132,46 @@ def test_a_capture_on_a_shorter_grid_is_refused_not_misaligned():
         R.compare_to_reference(measured, reference, sample_rate=low_sr)
 
 
+@pytest.mark.parametrize(("constant", "retuned", "setting"), [
+    ("LTAS_N_FFT", 8192, "n_fft"),
+    ("LTAS_HOP", 1024, "hop"),
+    ("LTAS_WINDOW", "blackman", "type"),
+])
+def test_a_curve_made_at_other_window_settings_is_refused_by_name(
+    tmp_path, monkeypatch, constant, retuned, setting,
+):
+    """Retuning the LTAS after a curve ships must refuse the old curve, not
+    shift every delta by the difference between the two measurements."""
+    ltas = R.long_term_average_spectrum(_pink(1, 2.0), SAMPLE_RATE)
+    d = _write_curves_dir(tmp_path, _curve_from(ltas))
+    was = getattr(R, constant)
+    monkeypatch.setattr(R, constant, retuned)
+    curve = R.load_reference_curve("pink", d)
+    assert curve is not None
+    with pytest.raises(ValueError, match=f"window {setting} is {was!r}.*{retuned!r}"):
+        R.compare_to_reference(ltas, curve, sample_rate=SAMPLE_RATE)
+
+
+def test_a_curve_in_another_format_is_refused(tmp_path, monkeypatch):
+    ltas = R.long_term_average_spectrum(_pink(1, 2.0), SAMPLE_RATE)
+    d = _write_curves_dir(tmp_path, _curve_from(ltas))
+    monkeypatch.setattr(R, "CURVE_FORMAT_VERSION", "2")
+    curve = R.load_reference_curve("pink", d)
+    assert curve is not None
+    with pytest.raises(ValueError, match="format_version is '1', this version reads '2'"):
+        R.compare_to_reference(ltas, curve, sample_rate=SAMPLE_RATE)
+
+
+def test_a_curve_whose_manifest_records_no_window_does_not_load(tmp_path):
+    ltas = R.long_term_average_spectrum(_pink(1, 2.0), SAMPLE_RATE)
+    d = _write_curves_dir(tmp_path, _curve_from(ltas))
+    manifest = json.loads((d / "manifest.json").read_text("utf-8"))
+    del manifest["window"]
+    (d / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(KeyError, match="window"):
+        R.load_reference_curve("pink", d)
+
+
 def test_silence_has_no_spectrum_to_share():
     with pytest.raises(ValueError, match="silent"):
         R.long_term_average_spectrum(np.zeros(SAMPLE_RATE), SAMPLE_RATE)
@@ -172,6 +214,8 @@ def _write_curves_dir(tmp_path: Path, curve: R.ReferenceCurve) -> Path:
         "code_version": curve.code_version,
     }), encoding="utf-8")
     (d / "manifest.json").write_text(json.dumps({
+        "format_version": "1",
+        "window": dict(curve.window),
         "curves": {curve.genre: {"file": f"{curve.genre}.json", "label": curve.label,
                                  "n_tracks": curve.n_tracks}},
     }), encoding="utf-8")
@@ -208,6 +252,8 @@ def test_every_shipped_curve_honours_the_floor_and_the_ceiling():
     for slug, entry in manifest["curves"].items():
         curve = R.load_reference_curve(slug)
         assert curve is not None, slug
+        assert curve.window == R.ltas_settings()
+        assert curve.format_version == R.CURVE_FORMAT_VERSION
         assert curve.n_tracks >= 30
         assert curve.n_tracks == entry["n_tracks"]
         assert curve.ceiling_hz == 15500.0

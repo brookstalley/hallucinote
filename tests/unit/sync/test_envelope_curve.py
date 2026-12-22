@@ -228,6 +228,39 @@ def test_a_hold_jump_holds_on_both_sides_of_its_breakpoint():
     assert ec.holds_authored_curve(bps, _changes(rendered), **_EPS)
 
 
+def test_a_ramp_of_one_step_or_a_widened_one_reaches_the_read_end():
+    short = [_bp(0.0, 0.2), _bp(4.0, 0.8), _bp(4.05, 0.1)]
+    long = [_bp(0.0, 0.0), _bp(200.0, 1.0)]  # wider than the default step
+    for bps in (short, long):
+        end = bps[-1]["time_beats"]
+        rendered, _ = ec.render_staircase(bps)
+        heard = _changes(rendered)[:-1]
+        assert ec.holds_authored_curve(bps, heard, read_end=end, **_EPS)
+        assert not ec.holds_authored_curve(bps, heard, **_EPS)
+
+
+def test_a_jump_at_the_read_end_is_unheard_but_the_ramp_into_it_is_not():
+    bps = [_bp(0.0, 0.0), _bp(4.0, 1.0), _bp(4.0, 0.3)]
+    rendered, _ = ec.render_staircase(bps)
+    heard = [c for c in _changes(rendered) if c["time_beats"] < 4.0]
+    assert ec.holds_authored_curve(bps, heard, read_end=4.0, **_EPS)
+    assert not ec.holds_authored_curve(bps, heard[:20], read_end=4.0, **_EPS)
+
+
+# ---------- curve_range ----------
+
+
+@pytest.mark.parametrize(("a", "b", "expected"), [
+    (0.5, 1.5, (0.2, 0.9)),   # across a hold's jump: the held value and the landing
+    (1.0, 1.5, (0.65, 0.9)),  # from the jump on: the held value is gone
+    (1.5, 4.0, (0.4, 0.65)),  # past the last breakpoint: its value holds
+    (-1.0, 0.5, (0.2, 0.2)),
+])
+def test_curve_range_over_a_window(a, b, expected):
+    bps = [_bp(0.0, 0.2, "hold"), _bp(1.0, 0.9), _bp(2.0, 0.4)]
+    assert ec.curve_range(bps, a, b) == pytest.approx(expected)
+
+
 # ---------- is_flat_at ----------
 
 

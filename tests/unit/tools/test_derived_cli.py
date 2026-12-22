@@ -17,7 +17,7 @@ import soundfile as sf
 from hallucinote.assets import derived as D
 from hallucinote.assets.transforms import normalize, reverse
 from hallucinote.assets.types import Source
-from hallucinote.db.connection import init_db, resolve_db_path
+from hallucinote.db.connection import connect, init_db, resolve_db_path
 from hallucinote.tools import derived_cli
 from tests.unit.audio.fixtures import SAMPLE_RATE, sine
 
@@ -189,3 +189,19 @@ def test_prune_reads_the_db_in_the_directory_it_is_pruning(song, tmp_path, monke
     assert keep.path.is_file()
     # Reading the decoy would have called the keep file an orphan and listed it.
     assert derived_cli._addressed_by_song(song_dir, "rivers") == [str(keep.path)]
+
+
+def test_prune_reads_a_db_built_before_the_audio_file_columns(song, capsys):
+    """A DB from an older release has no `devices.audio_file`. Prune must
+    migrate it on open and answer, not crash on the missing column."""
+    song_dir, src = song
+    keep = D.derive(src, [reverse()], song_dir=song_dir)
+    db_path = _song_db(song_dir, "rivers", [str(keep.path.relative_to(song_dir))])
+    old = connect(db_path)
+    old.execute("ALTER TABLE devices DROP COLUMN audio_file")
+    old.close()
+
+    code = derived_cli.main(["prune", "--song", "rivers", "--song-dir", str(song_dir)])
+
+    assert code == 0
+    assert "nothing to remove" in capsys.readouterr().out

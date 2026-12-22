@@ -61,13 +61,11 @@ from hallucinote.audio.onsets import to_mono
 from hallucinote.audio.reference import (
     CURVE_FORMAT_VERSION,
     CURVES_DIR,
-    LTAS_HOP,
-    LTAS_N_FFT,
-    LTAS_WINDOW,
     MANIFEST_NAME,
     NORMALISATION,
     genre_slug,
     long_term_average_spectrum,
+    ltas_settings,
     to_band_db,
 )
 
@@ -411,12 +409,7 @@ def build_curves(
         "code_version": version,
         "ceiling_hz": float(edges[-1]),
         "band_edges_hz": [float(e) for e in edges],
-        "window": {
-            "type": LTAS_WINDOW,
-            "n_fft": LTAS_N_FFT,
-            "hop": LTAS_HOP,
-            "span": "whole file, mono sum",
-        },
+        "window": ltas_settings(),
         "normalisation": NORMALISATION,
         "aggregate": "per-band median; quartiles recorded beside it",
         "allowed_licence_tiers": list(ALLOWED_LICENCE_TIERS),

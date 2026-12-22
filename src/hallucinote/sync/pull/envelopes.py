@@ -552,10 +552,18 @@ def _merge_envelope_breakpoints(
     return merged, changed
 
 
+def _read_end_beats(result: dict[str, Any]) -> float | None:
+    """The clip-local beat the read stopped at, or None if the reply omits it."""
+    time_range = result.get("time_range_beats")
+    if not (isinstance(time_range, list) and len(time_range) == 2):
+        return None
+    return float(time_range[1])
+
+
 def _before_read_end(
     live_bps: list[dict[str, Any]],
     live_bps_arrangement: list[dict[str, Any]],
-    result: dict[str, Any],
+    read_end: float | None,
     time_eps: float,
 ) -> list[dict[str, Any]]:
     """Drop a change Live reports at the read's very last sample.
@@ -567,11 +575,9 @@ def _before_read_end(
     is not evidence either way about the authored curve. ``live_bps`` (clip-
     local, same order) locates it; the arrangement-time list is what is kept.
     """
-    time_range = result.get("time_range_beats")
-    if not (isinstance(time_range, list) and len(time_range) == 2 and live_bps):
+    if read_end is None or not live_bps:
         return live_bps_arrangement
-    end = float(time_range[1])
-    if float(live_bps[-1]["time_beats"]) >= end - time_eps:
+    if float(live_bps[-1]["time_beats"]) >= read_end - time_eps:
         return live_bps_arrangement[:-1]
     return live_bps_arrangement
 
@@ -662,6 +668,7 @@ def _apply_envelope(
 
     # Translate clip-local Live times back to arrangement-time for kinds
     # that push routes through a session clip.
+    offset: float | None = None
     if _envelope_needs_arrangement_translation(envelope["target_kind"]):
         offset = _resolve_envelope_offset(
             conn, envelope=envelope, song_id=song_id,
@@ -691,13 +698,15 @@ def _apply_envelope(
         out.no_ops += 1
         return
     authored = wire_breakpoints(db_bps)
+    read_end = _read_end_beats(result)
     if (
-        _envelope_needs_arrangement_translation(envelope["target_kind"])
+        offset is not None
         and has_ramp(authored)
         and holds_authored_curve(
             authored,
-            _before_read_end(live_bps, live_bps_arrangement, result, time_eps),
+            _before_read_end(live_bps, live_bps_arrangement, read_end, time_eps),
             time_eps=time_eps, value_eps=_ENVELOPE_VALUE_EPS,
+            read_end=None if read_end is None else read_end + offset,
         )
     ):
         # Live holds a step-sampling of these authored breakpoints — what

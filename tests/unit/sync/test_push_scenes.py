@@ -80,7 +80,7 @@ def _meters(plan):
 
 def _bound(plan):
     return [a for a in plan.alerts if "launched in session view" in a
-            and "render" in a and "scene tempo / meter" in a]
+            and "push again before a render" in a and "scene tempo / meter" in a]
 
 
 # ---------- R1 / R2 / R6: a change on a section start reaches that scene ----------

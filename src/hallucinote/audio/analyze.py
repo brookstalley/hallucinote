@@ -181,10 +181,23 @@ class DeclaredReverbSend:
     declared_rt60_s: float
 
 
-# Device parameters recognised as stereo-image controls, by exact name, and the
-# image axis each one sets. The single home for recognition: the MCP handler
-# collects by it and the report's scope note quotes it, so the two cannot
-# disagree about what "recognised" means.
+@dataclass(frozen=True)
+class RecognisedImageControl:
+    """What one recognised parameter name sets, and where it is recognised.
+
+    ``device_kinds`` lists the devices (``devices.kind``, Live's class display
+    name) the name counts on; ``None`` means any device. It has no default: an
+    entry that says nothing about where it applies would match everywhere,
+    which is the reading that fabricates declarations (see
+    :data:`IMAGE_CONTROLS`), so it must be written out.
+    """
+    axis: ImageAxis
+    device_kinds: frozenset[str] | None
+
+
+# Device parameters recognised as stereo-image controls, by exact name. The
+# single home for recognition: the MCP handler collects by it and the report's
+# scope note quotes it, so the two cannot disagree about what "recognised" means.
 #
 # A closed set of exact names, never a substring match: "Spread" on a
 # Phaser-Flanger spreads notch frequencies WITHIN a channel and is no image
@@ -203,39 +216,36 @@ class DeclaredReverbSend:
 # Per-oscillator and per-engine pans ("Osc 1 Pan", "AMP1 Pan", Meld's engine
 # pans) are deliberately absent: each places one voice inside the instrument,
 # not the instrument in the field.
-IMAGE_CONTROL_PARAMETERS: Mapping[str, ImageAxis] = MappingProxyType({
-    "Stereo Width": "width",
-    "Balance": "position",
-    "Pan": "position",
-    "Panorama": "position",
+#
+# The pan names are keyed on the devices their evidence covers because a bare
+# "Pan" or "Balance" also appears on third-party plugins, whose centre may
+# display as "0.00" or "50 %" and whose "Balance" may be a wet/dry mix: matched
+# by name alone, every untouched instance would become a fabricated position
+# declaration. Width applies to any device; its name has no such collision in
+# the evidence.
+IMAGE_CONTROLS: Mapping[str, RecognisedImageControl] = MappingProxyType({
+    "Stereo Width": RecognisedImageControl("width", None),
+    "Balance": RecognisedImageControl("position", frozenset({"Utility"})),
+    "Pan": RecognisedImageControl("position", frozenset({"Simpler", "Sampler"})),
+    "Panorama": RecognisedImageControl("position", frozenset({"Operator"})),
 })
 
-# The device kinds (``devices.kind``, Live's class display name) each name is
-# recognised on. The pan names are keyed on the devices their evidence covers
-# because a bare "Pan" or "Balance" also appears on third-party plugins, whose
-# centre may display as "0.00" or "50 %" and whose "Balance" may be a wet/dry
-# mix: matched by name alone, every untouched instance would become a
-# fabricated position declaration. ``None`` means any device (width, whose
-# name has no such collision in the evidence).
-IMAGE_CONTROL_DEVICES: Mapping[str, frozenset[str] | None] = MappingProxyType({
-    "Stereo Width": None,
-    "Balance": frozenset({"Utility"}),
-    "Pan": frozenset({"Simpler", "Sampler"}),
-    "Panorama": frozenset({"Operator"}),
-})
+# Name -> axis, derived from the table above for callers that need only that.
+IMAGE_CONTROL_PARAMETERS: Mapping[str, ImageAxis] = MappingProxyType(
+    {name: control.axis for name, control in IMAGE_CONTROLS.items()}
+)
 
 
 def image_control_axis(device_kind: str | None, parameter_name: str) -> ImageAxis | None:
     """The axis a device parameter declares, or ``None`` when it is not a
     recognised image control on THAT device. The one recognition rule: the
     collector and the scope note both read it."""
-    axis = IMAGE_CONTROL_PARAMETERS.get(parameter_name)
-    if axis is None:
+    control = IMAGE_CONTROLS.get(parameter_name)
+    if control is None:
         return None
-    kinds = IMAGE_CONTROL_DEVICES.get(parameter_name)
-    if kinds is not None and device_kind not in kinds:
+    if control.device_kinds is not None and device_kind not in control.device_kinds:
         return None
-    return axis
+    return control.axis
 
 
 @dataclass(frozen=True)
@@ -782,12 +792,12 @@ def _measure_surface(surface, *, imaging: bool = False) -> StemMetrics:
 
 
 def _recognised_names(axis: ImageAxis) -> str:
-    def _label(name: str) -> str:
-        kinds = IMAGE_CONTROL_DEVICES.get(name)
+    def _label(name: str, kinds: frozenset[str] | None) -> str:
         return name if kinds is None else f"{name} ({', '.join(sorted(kinds))})"
 
     return ", ".join(
-        _label(name) for name, a in IMAGE_CONTROL_PARAMETERS.items() if a == axis
+        _label(name, control.device_kinds)
+        for name, control in IMAGE_CONTROLS.items() if control.axis == axis
     )
 
 

@@ -353,6 +353,19 @@ def _apply_session_master(
         out.details.append(f"master {k}: {master_row[k]!r} -> {v!r}")
 
 
+def _left_by_a_section_scene(what: str, live: str, bar: float, stored: str) -> str:
+    """The warning for a global value pull did not store. Push writes a
+    section's tempo and meter onto its scene, and launching the scene leaves
+    them as Live's global values, so a global that equals a later section's
+    authored value says which scene was auditioned, not what bar 1 should be."""
+    return (
+        f"{what}: Live is at {live}, which this song authors at bar {bar:g}; "
+        f"launching that section's scene leaves Live there. Bar 1 is left at "
+        f"{stored}. Push again to put Live back, or change bar 1 in build.py if "
+        f"{live} is meant for the opening"
+    )
+
+
 def _apply_session_tempo(
     conn: sqlite3.Connection,
     *,
@@ -364,7 +377,8 @@ def _apply_session_tempo(
     reason: str | None,
 ) -> None:
     """Upsert the bar-1 tempo_map row from `session_info.tempo`. Per-arrangement
-    tempo points are an MCP read gap — multi-point maps stay untouched."""
+    tempo points are an MCP read gap — multi-point maps stay untouched. A tempo
+    a later section authors is not stored (:func:`_left_by_a_section_scene`)."""
     tempo_in = result.get("tempo")
     if tempo_in is None:
         return
@@ -391,6 +405,17 @@ def _apply_session_tempo(
     if not _floats_differ(bpm, existing["tempo_bpm"]):
         out.no_ops += 1
         return
+    later = next(
+        (r for r in Q.get_tempo_map(conn, song_id)
+         if r["start_bar"] != 1.0 and not _floats_differ(bpm, r["tempo_bpm"])),
+        None,
+    )
+    if later is not None:
+        out.warnings.append(_left_by_a_section_scene(
+            "tempo", f"{bpm:g} bpm", later["start_bar"],
+            f"{existing['tempo_bpm']:g} bpm",
+        ))
+        return
     M.update_tempo_point(
         conn, point_id=existing["id"], tempo_bpm=bpm,
         actor=actor, request_id=request_id, reason=reason,
@@ -413,7 +438,8 @@ def _apply_session_signature(
 ) -> None:
     """Upsert the bar-1 time_signature_map row from `session_info.signature`
     (the handler's ``{numerator, denominator}`` dict; a `"N/D"` string is also
-    accepted). Per-arrangement signature changes are an MCP read gap."""
+    accepted). Per-arrangement signature changes are an MCP read gap. A meter a
+    later section authors is not stored (:func:`_left_by_a_section_scene`)."""
     sig_in = result.get("signature")
     if sig_in is None:
         return
@@ -439,6 +465,18 @@ def _apply_session_signature(
         return
     if num == existing["numerator"] and den == existing["denominator"]:
         out.no_ops += 1
+        return
+    later = next(
+        (r for r in Q.get_time_signature_map(conn, song_id)
+         if r["start_bar"] != 1.0
+         and (r["numerator"], r["denominator"]) == (num, den)),
+        None,
+    )
+    if later is not None:
+        out.warnings.append(_left_by_a_section_scene(
+            "signature", f"{num}/{den}", later["start_bar"],
+            f"{existing['numerator']}/{existing['denominator']}",
+        ))
         return
     M.update_time_signature_point(
         conn, point_id=existing["id"], numerator=num, denominator=den,

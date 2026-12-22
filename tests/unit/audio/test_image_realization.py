@@ -13,7 +13,9 @@ import pytest
 
 from hallucinote.audio.analyze import (
     IMAGE_CONTROL_PARAMETERS,
+    IMAGE_CONTROLS,
     DeclaredImageControl,
+    RecognisedImageControl,
     _realize_image_controls,
 )
 from hallucinote.audio.imaging import ImagingMetrics
@@ -347,11 +349,21 @@ def test_near_miss_names_are_not_image_controls(name):
     assert name not in IMAGE_CONTROL_PARAMETERS
 
 
+def test_a_recognised_name_cannot_omit_where_it_applies():
+    """An entry with no device kinds would match every device, turning each
+    untouched third-party "Pan" into a fabricated declaration."""
+    with pytest.raises(TypeError, match="device_kinds"):
+        RecognisedImageControl("position")  # type: ignore[call-arg]
+    assert set(IMAGE_CONTROL_PARAMETERS) == set(IMAGE_CONTROLS)
+
+
 def test_the_recognition_table_cannot_be_mutated_in_place():
     """The scope note quotes this table on every report; a caller growing it at
     runtime would make the note describe a table the collector never saw."""
     with pytest.raises(TypeError):
         IMAGE_CONTROL_PARAMETERS["Spread"] = "width"  # type: ignore[index]
+    with pytest.raises(TypeError):
+        IMAGE_CONTROLS["Spread"] = RecognisedImageControl("width", None)  # type: ignore[index]
 
 
 # ---------------------------------------------------------------------------

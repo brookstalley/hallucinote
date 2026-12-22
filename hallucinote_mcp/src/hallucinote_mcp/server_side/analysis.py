@@ -320,7 +320,7 @@ def _collect_declared_sends(
 
 
 # Which parameter names count as image controls, and on which axis, is
-# ``hallucinote.audio.IMAGE_CONTROL_PARAMETERS`` — one table, shared with the
+# ``hallucinote.audio.IMAGE_CONTROLS`` — one table, shared with the
 # scope note every report carries, so what this walk collects and what the report
 # says it collects cannot drift apart.
 
@@ -355,9 +355,8 @@ def _collect_declared_image_controls(
     attaches the recognition-scope note to EVERY report, not just the zero case,
     so a partial list never reads as a complete one:
 
-    * Only names in ``IMAGE_CONTROL_PARAMETERS`` are recognised, each on the
-      axis that table gives it, and a pan name only on the device kinds
-      ``IMAGE_CONTROL_DEVICES`` lists for it (``image_control_axis``).
+    * Only names in ``IMAGE_CONTROLS`` are recognised, each on the axis and the
+      device kinds that table gives it (``image_control_axis``).
     * Only TOP-LEVEL devices on tracks and returns are walked —
       ``get_devices_for_track`` / ``get_devices_for_return`` do not recurse into a
       rack's nested chains, so a Utility inside an Instrument or Audio Effect Rack

@@ -57,7 +57,13 @@ CACHE = _cache(
     _entry("drums", "Drum Rack"),
     _entry("drums", "Drum Hits", "Kick", "Kick 909 2.wav"),
     _entry("drums", "808 Core Kit.adg"),
+    _entry("midi_effects", "Arpeggiator"),
+    _entry("midi_effects", "Arpeggiator", "Classic Up.adv"),
     _entry("midi_effects", "Chord"),
+    _entry("midi_effects", "Note Length"),
+    _entry("midi_effects", "Pitch"),
+    _entry("midi_effects", "Random"),
+    _entry("midi_effects", "Scale"),
     _entry("midi_effects", "Velocity"),
     _entry("packs", "Grand Piano"),
     _entry("plugins", "Serum"),
@@ -166,6 +172,8 @@ def test_vocabulary_is_devices_from_device_roots_only():
     assert VOCAB == {
         "Shifter", "Auto Filter", "Filter", "Filter Delay", "Reverb", "Saturator",
         "Envelope Follower", "Operator", "Electric", "Simpler", "Drum Rack",
+        "Arpeggiator", "Chord", "Note Length", "Pitch", "Random", "Scale",
+        "Velocity",
     }
 
 
@@ -174,9 +182,10 @@ def test_vocabulary_excludes_presets_samples_and_kits():
     assert not {"Octave Down.adv", "Kick 909 2.wav", "808 Core Kit.adg"} & VOCAB
 
 
-def test_vocabulary_excludes_midi_effects_named_with_musical_words():
-    """`Chord roots (MIDI).` and `Velocity stays low` are about the music."""
-    assert "Chord" not in VOCAB and "Velocity" not in VOCAB
+def test_vocabulary_includes_midi_effects_named_with_musical_words():
+    """Owner ruling 2026-12-22 (#220): MIDI effects are checked. Telling the
+    device from the word is the matcher's job, never the vocabulary's."""
+    assert {"Arpeggiator", "Note Length"} | P.COMMON_WORD_DEVICES <= VOCAB
 
 
 def test_vocabulary_falls_back_to_the_path_leaf_when_name_is_missing():
@@ -301,6 +310,56 @@ def test_a_built_devices_display_name_is_not_read_as_its_device_word():
     source = "# The Electric Bass Palm rack has no samples below E1.\n"
     assert _scan(source, shown={"Electric Bass Palm"}) == []
     assert [f.device for f in _scan(source)] == ["Electric"]
+
+
+# --- MIDI effects, some of them named with musical words -------------------------
+
+
+@pytest.mark.parametrize("prose, device", [
+    ("Arpeggiator runs the lead in 16ths.", "Arpeggiator"),
+    ("The lead rides an Arpeggiator at 1/16.", "Arpeggiator"),
+    ("Note Length shortens every stab.", "Note Length"),
+    ("The Scale snaps the lead to D dorian.", "Scale"),
+    ("The hats go through a Random before the rack.", "Random"),
+    ("The hats go through a `Random` before the rack.", "Random"),
+    ("Pads stack fifths with Chord on the bus.", "Chord"),
+    ("Scale device snaps the lead to D dorian.", "Scale"),
+    ("Velocity MIDI effect evens the hats.", "Velocity"),
+    ("The bass drops an octave: Pitch -> Operator.", "Pitch"),
+    ("Operator is fed by Simpler + Velocity.", "Velocity"),
+])
+def test_a_phantom_midi_effect_named_as_a_device_is_reported(prose, device):
+    got = _scan(f"# {prose}\n", built={"Operator", "Simpler"})
+    assert [(f.kind, f.device) for f in got] == [("absent", device)]
+    assert _scan(f"# {prose}\n", built={"Operator", "Simpler", device}) == []
+
+
+@pytest.mark.parametrize("prose", [
+    "the chord lands on the downbeat",
+    "The chord lands on the downbeat.",
+    # Every shape below is a false finding plain matching made on a real song.
+    "Chord roots (MIDI).",
+    "Chord voicings (Em / G / D / C / B7 pattern).",
+    "Scale the peak's DISTANCE from baseline by the depth knob.",
+    "----------------- Pitch vocabulary.",
+    "Pitch constants — only the notes the melodies use.",
+    "Velocity stays in the floor: the unease is the harmony.",
+    "`Pitch Coarse` is the real parameter name.",
+    # Near neighbours of those shapes.
+    "The level is flat. Velocity can't do this.",
+    "Notes: Velocity stays low (Random is avoided).",
+    "The Pitch knob stays put and the Velocity curve falls.",
+    "Set the Pitch Coarse by ear.",
+    "The melody uses the D Minor Scale throughout.",
+])
+def test_a_musical_word_in_ordinary_prose_is_not_a_midi_effect(prose):
+    assert _scan(f"# {prose}\n") == []
+
+
+def test_a_wrapped_common_word_counts_only_when_the_line_before_leads_on():
+    got = _scan("# The hats go through a\n# Random before the rack.\n")
+    assert [(f.lineno, f.device) for f in got] == [(2, "Random")]
+    assert _scan("# intro, verse and hook\n# Velocity stays low.\n") == []
 
 
 # --- waivers -------------------------------------------------------------------

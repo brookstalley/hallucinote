@@ -73,15 +73,16 @@ A version handshake refuses to run if their fingerprints disagree.
 The fingerprint covers `wire.py`, `schema.py`, `dispatcher.py`, and the whole `actions/`, `handlers/`, and `remote_script/` trees (`hallucinote_mcp/__init__.py:_FINGERPRINT_PATHS`).
 
 So **editing essentially any dispatch/handler/action code bumps the fingerprint and desyncs both copies.** Don't think "server-side vs Live-side" — a handler edit is *both*.
-After such a change, do all three:
+After such a change, do all three, in this order:
 
-1. **`/ableton-mode-switch`** — re-vendor the package into Live's User Library from the running server (on macOS Live can stay open; quit and reopen it afterwards).
+1. **`/mcp` → reconnect** in Claude Code — respawns the server subprocess so it loads your edited source (a running process holds the old modules in memory).
+   It comes first: `/ableton-mode-switch` vendors from the running server, and while that server is stale it re-vendors nothing and sends you back here.
+2. **`/ableton-mode-switch`** — re-vendor the package into Live's User Library from the running server (on macOS Live can stay open).
    Keeps the Remote Script's fingerprint matching.
-2. **Fully quit and reopen Ableton Live** — it caches Control Surface modules at startup, so the refreshed Remote Script only loads on a real restart.
-3. **`/mcp` → reconnect** in Claude Code — respawns the server subprocess so it loads your edited source (a running process holds the old modules in memory).
-   If you ran the reinstall *through* the live bridge, this is what un-stales your own connection.
+3. **Fully quit and reopen Ableton Live** — it caches Control Surface modules at startup, so the refreshed Remote Script only loads on a real restart.
+   Then reconnect with `/mcp` as the skill's closing checklist says.
 
-Only changes to **non-fingerprinted** files (e.g. `cli/`, `resources/`, `install_paths.py`, `client.py`) skip the handshake — but the running server still holds them in memory, so step 3 (`/mcp` reconnect) still applies.
+Only changes to **non-fingerprinted** files (e.g. `cli/`, `resources/`, `install_paths.py`, `client.py`) skip the handshake — but the running server still holds them in memory, so step 1 (`/mcp` reconnect) still applies.
 
 `uv run python -m hallucinote_mcp.cli preflight` shows the install state and whether the Live-side Remote Script's fingerprint matches the server (`remote_script.candidates[*].matches_mcp_server`).
 From a bare shell without the env it won't import — that's expected.

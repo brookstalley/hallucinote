@@ -24,7 +24,7 @@ people who need them will look:
 - **Installing and repairing a user's bridge** — `/hallucinote:ableton-mcp-install` for a
   first install or a missing piece (Remote Script, analyzer, Control Surface slot);
   `/hallucinote:ableton-mode-switch` for a version mismatch after an update or a
-  checkout switch. `python -m hallucinote_mcp.cli preflight` is the diagnostic. Recovery for each
+  checkout switch, run after the server has been respawned (`/mcp`) on the new code. `python -m hallucinote_mcp.cli preflight` is the diagnostic. Recovery for each
   runtime is tabulated in [`architecture.md`](architecture.md).
 
 Revisit this artifact if a hosted component is ever introduced — a shared song

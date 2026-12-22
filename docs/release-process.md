@@ -434,7 +434,8 @@ branch. The two halves update on different channels:
    - **If the release flipped the fingerprint** (step 5 = re-vendor required): the
      auto-updated server now computes a new `server_version`, the stale vendored Remote
      Script still computes the old one, and **every bridge call fails** with
-     `"version mismatch"` until the consumer **runs `/ableton-mode-switch` and fully
+     `"version mismatch"` until the consumer is on the new server (`/mcp` reconnect or a
+     new session, as in point 1), **then runs `/ableton-mode-switch`, then fully
      quits + reopens Ableton Live**. `/mcp` alone is not enough — Live caches Control
      Surface modules at startup. The error message itself points at the fix; to preview
      without restarting, `python -m hallucinote_mcp.cli preflight` and look for

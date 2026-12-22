@@ -168,4 +168,5 @@ to capture it, author in scale degrees. → [docs/alternate-tunings.md](../../do
 Another: **Live on a different checkout than the server** — a push or pull
 refuses with a version mismatch after you switched between a dev checkout and a
 stable one: `/ableton-mode-switch` re-vendors Live to the running server and
-hands you the Live restart. It is setup, not a song stage.
+hands you the Live restart (if the checkout changed under a running server,
+`/mcp` reconnect first). It is setup, not a song stage.

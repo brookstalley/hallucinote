@@ -133,7 +133,7 @@ The [**Quickstart**](docs/quickstart.md) walks the first song end to end in ten 
 ## Troubleshooting
 
 - **"Version mismatch" / "handshake missing"** — bridge and Remote Script have diverged, usually after an update.
-  Run `/hallucinote:ableton-mode-switch` (it re-vendors from whichever server is running), then **fully quit and reopen Live** (it caches Control Surface modules at startup).
+  First run `/mcp` → reconnect (or restart Claude Code) so the server is on the updated code, then `/hallucinote:ableton-mode-switch` (it re-vendors from whichever server is running), then **fully quit and reopen Live** (it caches Control Surface modules at startup).
 - **Session info hangs or "no connection"** — Live isn't running, the Control Surface slot isn't assigned, or Claude Code wasn't restarted after assigning it.
 - **Anything else** — ask Claude to **run preflight**; it reports what the installer can and can't find.
   More in the [FAQ](docs/faq.md).

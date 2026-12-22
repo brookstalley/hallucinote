@@ -139,7 +139,7 @@ Writes JSON summary to stdout: `{mutations, no_ops, skipped_unlinked, unreadable
 
 ### Step 4 — Report
 
-**FIRST: if the command exited non-zero or `unreadable > 0`** (PULL-DRIFT-DETECT), the pull could NOT read some probes — pulled state is incomplete (usually a Live ↔ Remote-Script version mismatch). Tell the user how many probes were unreadable and that the pull is incomplete, and do NOT say "DB already matches" — "couldn't read" is not "no drift". Suggest `/ableton-mode-switch` (it re-vendors the Remote Script to the running server and hands over the Live restart), then retry.
+**FIRST: if the command exited non-zero or `unreadable > 0`** (PULL-DRIFT-DETECT), the pull could NOT read some probes — pulled state is incomplete (usually a Live ↔ Remote-Script version mismatch). Tell the user how many probes were unreadable and that the pull is incomplete, and do NOT say "DB already matches" — "couldn't read" is not "no drift". Suggest `/ableton-mode-switch` (it re-vendors the Remote Script to the running server and hands over the Live restart), then retry; if the checkout was edited or pulled since the server started, the user runs `/mcp` → reconnect before it.
 
 Otherwise show the user:
 

@@ -20,7 +20,7 @@ The push CLI spawns its own MCP server side from the plugin's environment, which
 The Remote Script vendored into Live carries the fingerprint it was installed from.
 Check out a branch whose copy of any of those files differs, even with no local edits, and every CLI probe refuses with a version mismatch until the Remote Script is reinstalled; branches that differ only outside those paths keep working.
 The MCP tools inside a running session keep working, because that server process already has the old code in memory, which makes the failure look intermittent.
-Do engine work in a git worktree and leave the checkout the Remote Script was installed from where it is, or re-vendor the Remote Script to the running server (`/hallucinote:ableton-mode-switch`) and restart Live after the switch.
+Do engine work in a git worktree and leave the checkout the Remote Script was installed from where it is, or, after the switch, run `/mcp` → reconnect so the server is on the new branch's code, then re-vendor the Remote Script to it (`/hallucinote:ableton-mode-switch`) and restart Live.
 
 ## Re-vendoring while Live is open is inert until Live restarts
 

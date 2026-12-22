@@ -12,7 +12,7 @@
 
 # DELIBERATELY NOT union-merged:
 #
-#   .claude/rules/learnings/*.md — standing rules, one heading each.
+#   .claude/rules/learnings/*.md — standing rules, one line each.
 #     A union-duplicated rule would load the same rule twice into every
 #     session and silently inflate the file against its byte budget. (The
 #     pre-3.6 index/detail pair was excluded for a sharper reason: the

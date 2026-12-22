@@ -40,7 +40,7 @@ from typing import Any
 
 from hallucinote.capture import plan_track_reconciliation
 from hallucinote.db import queries as Q
-from hallucinote.db.connection import connect
+from hallucinote.db.connection import init_db
 from hallucinote.db.mutations.tracks import describe_track_deletion, prune_track
 
 
@@ -133,7 +133,9 @@ def _run(args: argparse.Namespace, reader: Callable[[str], str]) -> int:
         )
         return 2
 
-    conn = connect(db_path)
+    # init_db, not connect: a DB from an older release must be migrated before
+    # anything reads or deletes from it.
+    conn = init_db(db_path)
     try:
         try:
             song_id = _resolve_song_id(conn, args.song)

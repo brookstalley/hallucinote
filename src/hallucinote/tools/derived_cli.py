@@ -17,7 +17,7 @@ from pathlib import Path
 
 from hallucinote.assets import recipes
 from hallucinote.db import queries as Q
-from hallucinote.db.connection import connect, resolve_db_path
+from hallucinote.db.connection import init_db, resolve_db_path
 from hallucinote.workspace import resolve_song_dir
 
 
@@ -53,7 +53,9 @@ def _addressed_by_song(song_dir: Path, slug: str | None) -> list[str] | None:
         if not legacy.exists():
             return None
         db_path = legacy
-    conn = connect(db_path)
+    # init_db, not connect: the audio_file columns read below are later additions
+    # to the schema, so a DB from an older release has to be migrated first.
+    conn = init_db(db_path)
     try:
         rows = Q.get_referenced_audio_files(conn)
     finally:

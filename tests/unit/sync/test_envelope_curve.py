@@ -228,6 +228,20 @@ def test_a_hold_jump_holds_on_both_sides_of_its_breakpoint():
     assert ec.holds_authored_curve(bps, _changes(rendered), **_EPS)
 
 
+# ---------- curve_range ----------
+
+
+@pytest.mark.parametrize(("a", "b", "expected"), [
+    (0.5, 1.5, (0.2, 0.9)),   # across a hold's jump: the held value and the landing
+    (1.0, 1.5, (0.65, 0.9)),  # from the jump on: the held value is gone
+    (1.5, 4.0, (0.4, 0.65)),  # past the last breakpoint: its value holds
+    (-1.0, 0.5, (0.2, 0.2)),
+])
+def test_curve_range_over_a_window(a, b, expected):
+    bps = [_bp(0.0, 0.2, "hold"), _bp(1.0, 0.9), _bp(2.0, 0.4)]
+    assert ec.curve_range(bps, a, b) == pytest.approx(expected)
+
+
 # ---------- is_flat_at ----------
 
 

@@ -34,7 +34,7 @@ from typing import Any
 
 from hallucinote.db import mutations as M, queries as Q
 
-from ..envelope_curve import sample_authored_curve, segment_ramps
+from ..envelope_curve import curve_range, segment_ramps
 from ..geometry import _position_bar_to_beats
 from ._core import (
     PushPlan,
@@ -840,23 +840,6 @@ def verify_cost_line(arc_count: int, samples_per_arc: int) -> str:
     )
 
 
-def _authored_band(
-    bps: list[dict[str, Any]], a: float, b: float,
-) -> tuple[float, float]:
-    """The lowest and highest value the authored curve takes on ``[a, b]``.
-
-    Every segment is monotone between its ends, so the extremes are at the
-    window's ends or at a breakpoint inside it. A ``hold``'s held value is
-    already one of those: either the window starts inside the hold, or the
-    breakpoint that begins it is inside the window.
-    """
-    values = [sample_authored_curve(bps, a), sample_authored_curve(bps, b)]
-    values.extend(
-        float(bp["value"]) for bp in bps if a < float(bp["time_beats"]) <= b
-    )
-    return min(values), max(values)
-
-
 def _verify_sample_beats(bps: list[dict[str, Any]], k: int) -> list[float]:
     """Up to ``k`` beats to read an arc at, chosen where a flat lane would be
     most visibly wrong.
@@ -1047,7 +1030,7 @@ def _judge_arc(
     ceiling = float("inf")
     for s in samples:
         beat = s["observed_beat"]
-        lo, hi = _authored_band(bps, beat - time_tol, beat + time_tol)
+        lo, hi = curve_range(bps, beat - time_tol, beat + time_tol)
         s["expected"] = [lo, hi]
         floor = max(floor, lo - value_eps)
         ceiling = min(ceiling, hi + value_eps)

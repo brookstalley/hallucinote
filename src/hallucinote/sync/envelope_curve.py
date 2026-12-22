@@ -227,7 +227,7 @@ def _step_changes(
     return changes
 
 
-def _curve_range(
+def curve_range(
     bps: Sequence[dict[str, Any]], a: float, b: float,
 ) -> tuple[float, float]:
     """The lowest and highest value the authored curve takes on ``[a, b]``.
@@ -281,7 +281,7 @@ def holds_authored_curve(
     if len(pre) > 1:
         return False
     for t, v in lv[len(pre):]:
-        lo, hi = _curve_range(authored, t - time_eps, t)
+        lo, hi = curve_range(authored, t - time_eps, t)
         if not (lo - value_eps <= v <= hi + value_eps):
             return False
     times = [t for t, _ in lv]
@@ -321,6 +321,7 @@ __all__ = [
     "segment_ramps",
     "has_ramp",
     "sample_authored_curve",
+    "curve_range",
     "render_staircase",
     "holds_authored_curve",
     "wire_breakpoints",

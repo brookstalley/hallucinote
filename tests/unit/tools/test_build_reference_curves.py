@@ -15,6 +15,7 @@ import pytest
 import soundfile as sf
 
 from hallucinote.audio.bark import BARK_EDGES_HZ
+from hallucinote.audio.reference import LTAS_N_FFT, ltas_settings
 from hallucinote.tools import build_reference_curves as B
 
 _SR = 44_100
@@ -190,7 +191,8 @@ def test_the_curve_is_an_aggregate_bounded_at_the_ceiling(corpus, tmp_path):
     manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     for key in ("code_version", "window", "normalisation", "ceiling_hz"):
         assert manifest[key], key
-    assert manifest["window"]["n_fft"] == B.LTAS_N_FFT
+    assert manifest["window"] == ltas_settings()
+    assert manifest["window"]["n_fft"] == LTAS_N_FFT
     track = manifest["tracks"]["rock"][0]
     assert set(track) == {"track_id", "artist", "title", "licence", "licence_tier", "source"}
     assert track["source"] == "FMA"

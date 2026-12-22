@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -36,7 +37,8 @@ from .report import ReferenceBandDelta, ReferenceCurveDelta
 # The LTAS window. Long frames because the measurement is a whole-file average,
 # not a time series: frequency resolution matters (the lowest Bark band is only
 # 100 Hz wide) and time resolution does not. The generator records these in the
-# manifest, so a curve and a master are only ever compared at the same settings.
+# manifest (``ltas_settings``), and ``compare_to_reference`` refuses a curve
+# measured at any others.
 LTAS_N_FFT = 4096
 LTAS_HOP = 2048
 LTAS_WINDOW = "hann"
@@ -60,6 +62,19 @@ CURVES_DIR = Path(__file__).resolve().parent / "reference_curves"
 MANIFEST_NAME = "manifest.json"
 
 _SLUG_SEP = re.compile(r"[^a-z0-9]+")
+
+
+def ltas_settings() -> dict[str, Any]:
+    """How :func:`long_term_average_spectrum` measures right now, as the
+    manifest's ``window`` records it. The generator writes this and
+    :func:`compare_to_reference` checks it, so the two cannot describe the
+    measurement differently."""
+    return {
+        "type": LTAS_WINDOW,
+        "n_fft": LTAS_N_FFT,
+        "hop": LTAS_HOP,
+        "span": "whole file, mono sum",
+    }
 
 
 def genre_slug(genre: str) -> str:
@@ -117,7 +132,8 @@ def to_band_db(shares: np.ndarray) -> np.ndarray:
 
 @dataclass(frozen=True)
 class ReferenceCurve:
-    """One shipped genre curve, as read from ``<genre>.json``."""
+    """One shipped genre curve: ``<genre>.json``, plus the measurement settings
+    the manifest records for every curve beside it."""
     genre: str                       # slug; the file's stem
     label: str                       # the genre name as the corpus spelled it
     n_tracks: int
@@ -127,9 +143,13 @@ class ReferenceCurve:
     p25_db: tuple[float, ...]
     p75_db: tuple[float, ...]
     code_version: str
+    format_version: str
+    window: Mapping[str, Any]        # the manifest's ``window``: see ltas_settings
 
     @classmethod
-    def from_json_dict(cls, data: dict[str, Any]) -> ReferenceCurve:
+    def from_json_dict(
+        cls, data: dict[str, Any], *, window: Mapping[str, Any],
+    ) -> ReferenceCurve:
         return cls(
             genre=str(data["genre"]),
             label=str(data["label"]),
@@ -140,6 +160,8 @@ class ReferenceCurve:
             p25_db=tuple(float(v) for v in data["p25_db"]),
             p75_db=tuple(float(v) for v in data["p75_db"]),
             code_version=str(data["code_version"]),
+            format_version=str(data["format_version"]),
+            window=dict(window),
         )
 
 
@@ -166,13 +188,45 @@ def load_reference_curve(
 ) -> ReferenceCurve | None:
     """The shipped curve for ``genre`` (matched by :func:`genre_slug`), or
     ``None`` when there is none. Never a nearest match: a guessed genre is a
-    comparison against something the song never claimed to be."""
+    comparison against something the song never claimed to be.
+
+    Raises ``KeyError`` when the manifest records no ``window`` or the curve no
+    ``format_version``: nothing would then show how the curve was measured.
+    """
     slug = genre_slug(genre)
-    entry = load_manifest(curves_dir).get("curves", {}).get(slug)
+    manifest = load_manifest(curves_dir)
+    entry = manifest.get("curves", {}).get(slug)
     if entry is None:
         return None
     path = _curves_dir(curves_dir) / entry["file"]
-    return ReferenceCurve.from_json_dict(json.loads(path.read_text(encoding="utf-8")))
+    return ReferenceCurve.from_json_dict(
+        json.loads(path.read_text(encoding="utf-8")), window=manifest["window"],
+    )
+
+
+def _refuse_other_settings(reference: ReferenceCurve) -> None:
+    """Raise ``ValueError``, naming each difference, when ``reference`` was not
+    written in this format or measured the way a master is measured now."""
+    differences = []
+    if reference.format_version != CURVE_FORMAT_VERSION:
+        differences.append(
+            f"format_version is {reference.format_version!r}, this version "
+            f"reads {CURVE_FORMAT_VERSION!r}"
+        )
+    now = ltas_settings()
+    for key in sorted(set(now) | set(reference.window)):
+        made_with, measured_with = reference.window.get(key), now.get(key)
+        if made_with != measured_with:
+            differences.append(
+                f"window {key} is {made_with!r}, a master is measured at "
+                f"{measured_with!r}"
+            )
+    if differences:
+        raise ValueError(
+            f"the {reference.genre!r} curve was made at other settings: "
+            + "; ".join(differences)
+            + ". Re-run tools/build_reference_curves.py"
+        )
 
 
 def compare_to_reference(
@@ -186,11 +240,14 @@ def compare_to_reference(
     quartiles ride along, shifted by the same normalisation, so a reader can
     tell a delta inside the genre's own spread from one outside it.
 
-    Raises ``ValueError`` when the two were measured on different grids (a
+    Raises ``ValueError`` when the curve was written in another format or
+    measured with another window (the message names each setting that differs),
+    and when the two were measured on different grids (a
     capture whose Nyquist falls below the analysis ceiling has fewer bands),
     because comparing band ``k`` of one grid with band ``k`` of another
     compares different frequencies.
     """
+    _refuse_other_settings(reference)
     edges = bark_edges_hz(sample_rate)
     ref_edges = np.asarray(reference.band_edges_hz, dtype=np.float64)
     if edges.shape != ref_edges.shape or not np.allclose(edges, ref_edges):
@@ -246,5 +303,6 @@ __all__ = [
     "load_manifest",
     "load_reference_curve",
     "long_term_average_spectrum",
+    "ltas_settings",
     "to_band_db",
 ]

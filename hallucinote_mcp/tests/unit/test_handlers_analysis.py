@@ -1897,7 +1897,7 @@ def test_analyze_handler_populates_the_delta_when_a_curve_ships(
         "n_tracks": 31, "ceiling_hz": 15500.0, "band_edges_hz": list(BARK_EDGES_HZ),
         "median_db": flat, "p25_db": flat, "p75_db": flat, "code_version": "fixture",
     }), encoding="utf-8")
-    (curves / "manifest.json").write_text(json.dumps({"curves": {
+    (curves / "manifest.json").write_text(json.dumps({"window": R.ltas_settings(), "curves": {
         "polka-noir": {"file": "polka-noir.json", "label": "Polka Noir", "n_tracks": 31},
     }}), encoding="utf-8")
     monkeypatch.setattr(R, "CURVES_DIR", curves)

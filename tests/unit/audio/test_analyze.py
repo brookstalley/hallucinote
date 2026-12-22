@@ -2114,7 +2114,11 @@ def test_a_healthy_reconciliation_produces_no_such_finding():
 def _pink_reference_dir(tmp_path: Path, genre: str = "pink-rock") -> Path:
     from hallucinote.audio.bark import BARK_EDGES_HZ
     from hallucinote.audio.onsets import to_mono
-    from hallucinote.audio.reference import long_term_average_spectrum, to_band_db
+    from hallucinote.audio.reference import (
+        long_term_average_spectrum,
+        ltas_settings,
+        to_band_db,
+    )
 
     ltas = long_term_average_spectrum(
         to_mono(pink_noise(8.0, rng=np.random.default_rng(7))).astype(np.float64),
@@ -2131,6 +2135,7 @@ def _pink_reference_dir(tmp_path: Path, genre: str = "pink-rock") -> Path:
         "code_version": "fixture",
     }), encoding="utf-8")
     (curves / "manifest.json").write_text(json.dumps({
+        "window": ltas_settings(),
         "curves": {genre: {"file": f"{genre}.json", "label": "Pink Rock", "n_tracks": 30}},
     }), encoding="utf-8")
     return curves
@@ -2159,6 +2164,20 @@ def test_a_curve_the_manifest_lists_but_is_gone_costs_only_that_lens(tmp_path: P
     assert report.reference_curve_delta is None
     (skip,) = _reference_skips(report)
     assert "could not be read" in skip["reason"]
+    assert report.master is not None
+
+
+def test_a_curve_made_at_other_settings_costs_only_that_lens(tmp_path: Path):
+    curves = _pink_reference_dir(tmp_path)
+    manifest = json.loads((curves / "manifest.json").read_text("utf-8"))
+    manifest["window"]["n_fft"] = 1024
+    (curves / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    report = analyze_mix(
+        _pink_capture(tmp_path), genre="Pink Rock", reference_curves_dir=curves,
+    )
+    assert report.reference_curve_delta is None
+    (skip,) = _reference_skips(report)
+    assert "window n_fft is 1024" in skip["reason"]
     assert report.master is not None
 
 

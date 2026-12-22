@@ -882,6 +882,60 @@ def test_a_mid_clip_ramp_survives_the_round_trip(
     ] == [(2.0, 0.5, "linear"), (3.0, 0.2, "linear")]
 
 
+@pytest.mark.parametrize("curve", ["linear", "fast", "slow"])
+def test_a_ramp_that_ends_at_the_clips_end_survives_the_round_trip(
+    conn, song, session, linked_track, linked_clip, arr_clip, curve,
+):
+    """A fade across the whole clip lands on its last value exactly where the
+    clip ends, so Live never holds that value: the last step stops short of it.
+    That is what push sends, not an edit."""
+    eid = M.create_envelope(
+        conn, song_id=song, target_kind="mixer_volume",
+        target_track_id=linked_track,
+    )
+    M.replace_breakpoints(conn, envelope_id=eid, breakpoints=[
+        {"time_beats": 0.0, "value": 0.5, "curve_kind": curve},
+        {"time_beats": 8.0, "value": 0.0, "curve_kind": "linear"},
+    ])
+    _call, _env, read = _push_then_read_back(
+        conn, song=song, session=session, eid=eid,
+    )
+    result = pull.apply_pull_results(
+        conn, [_result(f"envelope:{eid}", _live_envelope_reply(read))],
+        song_id=song, session_id=session,
+    )
+    assert result.mutations == 0, result.details
+    assert [
+        (b["time_beats"], b["value"], b["curve_kind"])
+        for b in Q.get_breakpoints(conn, eid)
+    ] == [(0.0, 0.5, curve), (8.0, 0.0, "linear")]
+
+
+@pytest.mark.parametrize("kept_until", [0.0, 4.0, 7.8])
+def test_a_ramp_whose_tail_was_removed_in_live_still_lands(
+    conn, song, session, linked_track, linked_clip, arr_clip, kept_until,
+):
+    """The clip-end allowance is one step wide. A fade flattened from some point
+    on holds values that are all on the curve, and is still an edit."""
+    eid = M.create_envelope(
+        conn, song_id=song, target_kind="mixer_volume",
+        target_track_id=linked_track,
+    )
+    M.replace_breakpoints(conn, envelope_id=eid, breakpoints=[
+        {"time_beats": 0.0, "value": 0.5, "curve_kind": "linear"},
+        {"time_beats": 8.0, "value": 0.0, "curve_kind": "linear"},
+    ])
+    _call, _env, read = _push_then_read_back(
+        conn, song=song, session=session, eid=eid,
+    )
+    flattened = [(t, v) for t, v in read if t <= kept_until]
+    result = pull.apply_pull_results(
+        conn, [_result(f"envelope:{eid}", _live_envelope_reply(flattened))],
+        song_id=song, session_id=session,
+    )
+    assert result.mutations == 1, result.details
+
+
 def test_a_ramp_pushed_before_the_step_width_changed_is_still_a_no_op(
     conn, song, session, linked_track, linked_clip, arr_clip, monkeypatch,
 ):

@@ -252,6 +252,7 @@ def holds_authored_curve(
     *,
     time_eps: float,
     value_eps: float,
+    read_end: float | None = None,
 ) -> bool:
     """Is what Live holds a step-sampling of the authored curve?
 
@@ -267,6 +268,11 @@ def holds_authored_curve(
       beat within ``time_eps`` before the change was reported, because Live
       localizes a step up to one sampling interval late; and
     - every authored breakpoint is held just after its own beat.
+
+    ``read_end`` is the beat the read stopped at (the clip's end), on the
+    authored breakpoints' timeline. A breakpoint there is never held: a ramp
+    that lands on the clip's end stops one step short of its value. So from
+    ``read_end`` on, the last rule becomes :func:`_reaches_read_end`.
 
     The step WIDTH is deliberately not part of the test. A staircase pushed
     at any resolution, or the bare authored points an older push wrote,
@@ -287,12 +293,51 @@ def holds_authored_curve(
     times = [t for t, _ in lv]
     for i, bp in enumerate(authored):
         t_b = float(bp["time_beats"])
+        if read_end is not None and t_b >= read_end - time_eps:
+            return _reaches_read_end(
+                authored, i, lv, read_end=read_end,
+                time_eps=time_eps, value_eps=value_eps,
+            )
         if i + 1 < len(authored) and float(authored[i + 1]["time_beats"]) == t_b:
             continue  # an instant jump: only the value it lands on is held
         k = bisect.bisect_right(times, t_b + time_eps) - 1
         if k < 0 or abs(lv[k][1] - float(bp["value"])) > value_eps:
             return False
     return True
+
+
+def _reaches_read_end(
+    authored: Sequence[dict[str, Any]],
+    i: int,
+    live: Sequence[tuple[float, float]],
+    *,
+    read_end: float,
+    time_eps: float,
+    value_eps: float,
+) -> bool:
+    """Do Live's steps follow the ramp into ``authored[i]``, the first
+    breakpoint at or past ``read_end``, all the way to the end of the read?
+
+    They do when the last step already sits at the value the curve has there,
+    or when it began no more than one step before the end. A longer last step
+    is a ramp whose tail someone removed. One step is the widest gap between
+    this ramp's own changes, so any pushed width passes, and never less than
+    the width a push would use now, so a ramp of a single step passes too.
+    """
+    if i == 0 or not segment_ramps(authored, i - 1):
+        return True  # nothing moves on the way there; what it jumps to is unheard
+    t0 = float(authored[i - 1]["time_beats"])
+    t1 = float(authored[i]["time_beats"])
+    at_end = _segment_value(
+        authored[i - 1], authored[i], min(1.0, (read_end - t0) / (t1 - t0)),
+    )
+    t_last, v_last = live[-1]
+    if abs(v_last - at_end) <= value_eps:
+        return True
+    times = [t for t, _ in live if t >= t0 - time_eps]
+    _, step = render_staircase(authored)
+    widest = max([step, *(b - a for a, b in zip(times, times[1:]))])
+    return read_end - max(t_last, t0) <= widest + time_eps
 
 
 def is_flat_at(values: Sequence[float], static_value: float | None) -> bool:

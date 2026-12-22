@@ -24,3 +24,14 @@ Given in answer to six numbered asks. Each ask and what the answer settles:
    refreshed until the owner says which.
 
 Also: "Protect your context, use subagents when necessary."
+
+## 2026-12-22 — two lens rulings (owner: "Yes to both")
+
+1. **Melody contour, whole line against phrases (#575)** — when a melody's phrases each
+   match the declared contour but the line as a whole runs the other way, the lens still
+   reports the mismatch, stating both measured facts (what the line does, what the phrases
+   do). Phrase-level agreement never hides a whole-line mismatch.
+2. **MIDI-effect prose-drift check (#220)** — the one known miss is accepted: for Chord,
+   Pitch, Random, Scale and Velocity, a bare sentence opener such as "Random on the hats."
+   goes unreported, because flagging it would flag every sentence that starts with one of
+   those words.

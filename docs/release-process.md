@@ -29,8 +29,8 @@ exists (see [§What a release means for the people running it](#what-a-release-m
 1. A **version bump** of the product — root `pyproject.toml` is canonical, carried in
    lockstep by `.claude-plugin/plugin.json`, `hallucinote_mcp/pyproject.toml`, and
    `src/hallucinote/__init__.py` (parity-tested; see [§Version surfaces](#version-surfaces)).
-2. A `chore(release): vX` commit on `develop` that stamps the change-log + regenerates
-   the derived views.
+2. A `chore(release): vX` commit on `develop` that cuts the pending change fragments
+   into the change-log archive.
 3. A **`develop`→`main` merge commit** (`Release: merge develop into main — vX`).
 4. An **annotated tag** `vX` on that merge commit.
 
@@ -45,9 +45,9 @@ git fetch origin
 git log --oneline --no-merges origin/main..develop   # everything this release will ship
 ```
 
-If that list contains work with **no change-log entry**, stop and document it first
+If that list contains work with **no change fragment**, stop and document it first
 (step 1 below) — otherwise the release notes silently omit shipped clusters. This is a
-known failure mode: clusters merged to `develop` without a change-log entry are
+known failure mode: clusters merged to `develop` without a change record are
 invisible to the release until someone audits `origin/main..develop` by hand.
 
 ## The procedure
@@ -55,52 +55,29 @@ invisible to the release until someone audits `origin/main..develop` by hand.
 Run from a clean `develop` that is green and fully pushed. Let `vPREV` = the current
 release (`git describe --tags --abbrev=0 main`), `vNEW` = the bump.
 
-### 1. Reconcile the change-log — every shipped cluster has an entry
+### 1. Reconcile the change record — every shipped cluster has a fragment
 
-Each cluster in `origin/main..develop` needs a `.prawduct/change-log.md` entry, written
-on the feature branch inside its single **ship-stamp commit** (change-log entry +
-backlog close + any project-state record, batched — see the **Backlog norms** in
+Each cluster in `origin/main..develop` needs a change fragment,
+`.prawduct/changes/<scope>.md`, one file per scope, written on the feature branch inside
+its single **ship-stamp commit** (fragment + backlog close + any project-state record,
+batched — see the **Backlog norms** in
 [`.prawduct/artifacts/project-preferences.md`](../.prawduct/artifacts/project-preferences.md),
-rule 1, PRC-5W2N).
+rule 1, PRC-5W2N). The format is the prawduct plugin's `templates/change-fragment.md`.
 
-**An entry with no `release=` key IS the release-pending marker** — that absence is what
-`prawduct-hook check-releasability` enumerates, and it is the only marker. So at release:
+**Every file in that directory is release-pending, and nothing else is.** A fragment
+carries no `release` key. For any shipped cluster with **no fragment**, write one now
+(reconstruct from its commit bodies — `git show -s <sha>`).
+`prawduct-hook change-record <scope>...` says where a scope's record is.
 
-- For each pending entry being released, add `| release=vNEW` to its
-  `<!-- prawduct: … -->` tag line.
-- For any shipped cluster with **no entry**, write one now (reconstruct from its commit
-  bodies — `git show -s <sha>`), tagged `release=vNEW` directly.
-- Never write a placeholder value. `check-releasability` treats *any* value as "already
-  released", so `release=unreleased` silently drops the entry's whole scope out of the
-  pending set and the work never ships.
-
-Tag-line grammar for a new entry is two keys plus the type: `type=feature|fix|docs|chore
-| scope=<tag> | release=vNEW`. **`status=` and `chunks=` are retired** — nothing reads
-either, and the derived-view regenerator that once did is gone. Historical entries carry
-them and are preserved verbatim; do not add them to a new one. Which chunks an entry
-shipped belongs in the entry body, where readers actually look.
+**`.prawduct/change-log.md` takes no new entries.** It holds shipped history only, and
+a release-pending entry there makes the release gate and the cut refuse
+(`legacy-pending-entry`); `/prawduct:doctor` moves such an entry into a fragment.
 
 Give a scope a distinct id when a second half of earlier work ships separately (e.g.
-`SDC-7K3M-pull` against the already-shipped `SDC-7K3M`), so the two don't collide in the
-pending set — `scope` is what `check-releasability` groups by, and two entries sharing
-one scope are one line to the gate.
+`SDC-7K3M-pull` against the already-shipped `SDC-7K3M`), so the two don't collide.
 
-`prawduct-hook stamp-merged` is likewise **deprecated and inert** — it warns and does
-nothing. Do not call it.
-
-#### Do NOT roll the log here
-
-Stamping `release=vNEW` is all step 1 does to the log. **The entries you just stamped
-have to stay in `.prawduct/change-log.md` until step 3 has run**, because
-`plan-backfill` reads their `scope=`/`release=` tags out of that file to decide which
-build plans retire — fold them out now and the plan sweep sees nothing to archive.
-
-Rolling the log is therefore the *last* act of step 3, not an act of step 1. This
-subsection exists because the fold used to live here, which is unsatisfiable: it asked
-for the live log "comfortably under the ceiling" while also "keeping the last few
-releases for context", and one release of entries is larger than the whole ceiling —
-so the step could be followed exactly and still leave the log 2.5× over (142 KB at
-v1.9.0). See step 3, *Roll the log*.
+`prawduct-hook stamp-merged` is **deprecated and inert** — it warns and does nothing.
+Do not call it.
 
 ### 2. Bump the product version (all four surfaces, in lockstep)
 
@@ -117,70 +94,40 @@ The handshake `BASE_VERSION` is **not** one of these — it is the wire-protocol
 deliberately decoupled from the product version (see
 [§Version surfaces](#version-surfaces) and step 5).
 
-### 3. Archive the plans this release shipped
+### 3. Cut the change record and archive the plans this release shipped
 
-**There are no derived views to regenerate.** `prawduct-hook regen-views` is inert
-and warns that it will be removed — build-plan `## Status` boxes are ticked by hand
-(nothing overwrites them), and the release notes ARE the change log. Do not
-hand-write `.prawduct/release-notes.md` to compensate; the `release=vNEW` tags you
-set in step 1 are the record.
-
-What this step *is*, on gitflow: the plans whose scopes this release just tagged
-have been retained live since their feature merges, and now retire.
+First write the **release-plan artifact**, `.prawduct/artifacts/release-plan-vNEW.md`,
+carrying a `## Release classification` table that dispositions every pending fragment's
+scope (use the previous release's as the template). Then run, in this order:
 
 ```sh
+prawduct-hook check-releasability --release vNEW   # the gate; reads the fragments
+prawduct-hook cut-change-log --release vNEW        # preview
+prawduct-hook cut-change-log --release vNEW --apply
+prawduct-hook plan-backfill                        # preview
 prawduct-hook plan-backfill --apply
 ```
 
-It archives every plan whose scope the release tagged. Then clear
-`active_build_plan` in `project-state.yaml` if it names one that just archived —
-leave it **empty**, never the literal `null` (the pointer reader treats the
-post-colon text as a path, so `null` resolves to `.prawduct/null` and mis-fires the
-missing-build-plan advisory).
+The order matters. The gate reads the pending fragments, which the cut removes. The
+plan sweep reads the `release=` tags the cut writes into the archive, so before the cut
+it finds nothing to retire. The gate also wants recorded test evidence for the tree and
+says so if there is none.
 
-Also write the **release-plan artifact** `check-releasability` requires:
-`.prawduct/artifacts/release-plan-vNEW.md`, carrying a `## Release
-classification` table that dispositions every release-pending scope (use the
-previous release's as the template). Then verify with `prawduct-hook
-check-releasability --release vNEW` — it should report `releasable` with no
-pending scopes.
+`cut-change-log` moves each fragment that ships into
+`.prawduct/change-log-archive/YYYY-MM.md`, tagged `release=vNEW`, and leaves withheld
+ones pending. Do not move or tag entries by hand, and do not write
+`.prawduct/release-notes.md` (it is a frozen file). The cut's edits ride step 7's
+release commit.
 
-#### Roll the log — LAST, and only now
+Before `plan-backfill --apply`, check each plan the preview names against its own
+`## Status` (see step 10's notes on completeness). Then clear `active_build_plan` in
+`project-state.yaml` if it names one that just archived — leave it **empty**, never the
+literal `null` (the pointer reader treats the post-colon text as a path, so `null`
+resolves to `.prawduct/null` and mis-fires the missing-build-plan advisory).
 
-`plan-backfill` and `check-releasability` have both read the log by this point, so the
-shipped entries have no reader left. Fold **every entry carrying a `release=` key** out
-of [`.prawduct/change-log.md`](../.prawduct/change-log.md) and into
-[`.prawduct/change-log-archive.md`](../.prawduct/change-log-archive.md) — verbatim,
-newest-first, under the existing header.
-
-**The rule is "every tagged entry", not "enough to get under the ceiling".** What
-should remain in the live log when you are done is the header and nothing else: a
-release publishes its entries and resets the file. That makes the file's size mean
-something — it measures *unreleased* work, so the ~55 KB nudge
-(`oversized_file_threshold_kb`) becomes a real signal that a lot is unshipped, instead
-of firing after every release on entries that are already out the door.
-
-**Move only entries that already carry a `release=` key.** Archiving a release-pending
-entry drops its scope out of the release gate silently, which is the one failure this
-step can cause. Assert it after you write:
-
-```sh
-grep '^<!-- prawduct: ' .prawduct/change-log-archive.md | grep -v 'release=' && echo "STOP: pending entry archived"
-grep -c '^<!-- prawduct: ' .prawduct/change-log.md   # 0, or only entries that landed mid-release
-```
-
-The fold is a file edit, so it rides step 7's `chore(release): vNEW` commit like every
-other change here — it is not a separate commit.
-
-**Known gap — the archive is invisible to `plan-backfill`.** It reads
-`.prawduct/change-log.md` only (`lib/plan_backfill.py` → `shipped_scopes`), so once an
-entry is folded out, that scope can no longer retire a plan. Within one release that is
-fine — the sweep runs before the fold, which is the whole reason for this ordering — but
-a plan **missed** at its own release cannot be caught up automatically later: its tag is
-in the archive where the sweep cannot see it. If `plan-backfill` comes up empty on a plan
-you know shipped, grep the archive for its scope and archive it by hand
-(`prawduct-hook archive-plan <path> --state completed --release vX.Y.Z`). Filed upstream
-against prawduct.
+Releases up to v1.9.0 were rolled by hand into `.prawduct/change-log-archive.md`, which
+`plan-backfill` does not read. A plan left over from one of those is retired by hand:
+`prawduct-hook archive-plan <path> --state completed --release vX.Y.Z`.
 
 ### 4. Update the engine-pin row
 
@@ -220,7 +167,7 @@ alone still read **`not required`**. The same distinction is machine-readable at
 `preflight`'s `remote_script.candidates[*].matches_vendored_content` +
 `differing_paths` (advisory) beside `matches_mcp_server` (hard).
 
-Record the verdict in the release commit body and the change-log entry as
+Record the verdict in the release commit body and the release plan as
 **`Re-vendor: required`**, **`Re-vendor: recommended`** or **`Re-vendor: not
 required`**, so consumers know without having to diff.
 
@@ -228,26 +175,31 @@ required`**, so consumers know without having to diff.
 
 `CHANGELOG.md` is the **public** release record — the file README sends users to
 — and its header promises it is distilled at release time from the internal
-change-log. Keep that promise here, at the cut, or it strands again (it sat two
+change record. Keep that promise here, at the cut, or it strands again (it sat two
 minors stale between v1.6.0 and v1.8.0 precisely because no step owned it):
 
 - Write a `## [vNEW] — YYYY-MM-DD` section at the top: user-facing
-  Added/Fixed/Changed entries distilled from this release's change-log clusters.
+  Added/Fixed/Changed entries distilled from this release's archive entries
+  (tagged `release=vNEW` in `.prawduct/change-log-archive/`), starting from each
+  entry's **Consumer note**.
   Translate away chunk ids and backlog ids; write for someone *using* Hallucinote.
 - Carry the step-5 verdict as an **Upgrade note** whenever the re-vendor is
-  required — that is the consumer-facing fact of the release.
+  required — that is the consumer-facing fact of the release. Give its steps in the
+  order that works: `/mcp` reconnect (or a new session), `/ableton-mode-switch`, then
+  quit and reopen Live.
 
 ### 7. Commit the release on `develop` and push
 
 ```sh
 git add pyproject.toml hallucinote_mcp/pyproject.toml src/hallucinote/__init__.py \
-        .claude-plugin/plugin.json .prawduct/change-log.md .prawduct/project-state.yaml \
-        .prawduct/release-notes.md docs/engine-pin.md CHANGELOG.md
+        .claude-plugin/plugin.json .prawduct/project-state.yaml \
+        .prawduct/changes .prawduct/change-log-archive .prawduct/artifacts \
+        docs/engine-pin.md CHANGELOG.md
 git commit -m "chore(release): vNEW — <headline>"   # body: clusters + Re-vendor verdict
 git push origin develop
 ```
 
-(These nine files plus `uv.lock` are the canonical release fileset. The first three
+(These paths plus `uv.lock` are the canonical release fileset. The first three
 are the lockstep product-version surfaces from step 2 beyond `plugin.json`. `uv.lock`
 **does** record the workspace members' versions — a bump without a re-lock leaves the
 lock stale, and the plugin launches with `uv run --frozen`, which uses the lock as-is.
@@ -351,7 +303,7 @@ at the repo saw no release at all.
 ```sh
 gh release create vNEW --draft --verify-tag \
   --title "vNEW — <the tag's own subject line>" \
-  --notes-file <notes>            # notes come from the change-log entries carrying release=vNEW
+  --notes-file <notes>            # notes come from the CHANGELOG.md [vNEW] section
 ```
 
 - **Draft first, always.** A published Release notifies watchers and is the most
@@ -510,13 +462,11 @@ env, one source. See [`docs/engine-pin.md`](engine-pin.md).
 
 ## Release checklist
 
-- [ ] `origin/main..develop` scope reviewed; every cluster has a change-log entry
-- [ ] change-log entries stamped `release=vNEW` (`status=` is RETIRED — do not write it)
+- [ ] `origin/main..develop` scope reviewed; every cluster has a change fragment
 - [ ] all four product-version surfaces bumped to `vNEW` (`test_version_parity.py` green)
-- [ ] `plan-backfill --apply` run and its named plans checked against their own `## Status`
 - [ ] `release-plan-vNEW.md` written; `check-releasability --release vNEW` reports `releasable`
-- [ ] **log rolled LAST** (after the two hooks above): every `release=`-tagged entry folded
-      into `change-log-archive.md`, live log back to just its header
+- [ ] `cut-change-log --release vNEW --apply` run; only withheld fragments remain
+- [ ] `plan-backfill --apply` run AFTER the cut, its named plans checked against their own `## Status`
 - [ ] `engine-pin.md` Engine + Plugin rows bumped
 - [ ] **Re-vendor verdict computed (step 5) and recorded in the release commit + notes**
 - [ ] `CHANGELOG.md` `## [vNEW]` entry distilled (step 6), upgrade note if re-vendor required

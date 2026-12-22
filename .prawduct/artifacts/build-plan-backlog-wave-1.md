@@ -338,7 +338,7 @@ other branches while the plan sat unmerged — they are closed, not delivered fr
 - [x] C1 — shipped elsewhere · [x] C2 · [x] C3 · [x] C4 (#311 #312) · [x] C5 · [x] C6
 - [x] C7 · [x] C8 (#502) · [x] C9 · [x] C10 · [x] C11 · [x] C12 — shipped elsewhere
 - [x] #478 (after #479) · [x] #261 (after #502) — machinery; curves await the owner's corpus
-- [ ] Phase 2 — #486, solo, last
+- [x] Phase 2 — #486, solo, last — built on `chore/486-raw-sql-reads`, fast-forwarded here 2026-12-22 after merging `develop`
 
 ---
 

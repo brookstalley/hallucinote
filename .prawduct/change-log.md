@@ -1,36 +1,12 @@
 # Change Log — Hallucinote
 
-<!-- Append new entries at the top. Each entry is a ## section.
-     This file is separate from project-state.yaml to reduce merge conflicts
-     when multiple branches add entries simultaneously.
-
-     TAG-LINE FORM (canonical — the lifecycle tooling only reads this shape).
-     One HTML comment at the HEAD of the entry body (before any prose), wrapping
-     exactly this payload (NOTE: delimiters written as words, because a literal
-     closing delimiter here would end THIS comment early — HTML comments do not
-     nest, and that bug hid the paragraph below as visible body text):
-         open-comment prawduct: type=<t> | scope=<tag> | release=<r> close-comment
-     Pipe ` | ` separates keys; keys are freeform (unknown keys are preserved).
-     A tag line placed after prose is treated as body text, not metadata.
-
-     RETIRED KEYS — do not write these on a NEW entry. `chunks=<a,b,c>` (a COMMA
-     list, never pipe) and `status=<s>` are both documented RETIRED in the
-     plugin's lib/change_log.py: the derived-view regenerator that read them is
-     gone and no gate, view or lint consumes either value. They are listed here
-     only because older entries carry them and are preserved verbatim — this
-     paragraph exists because the form above USED to advertise both, which is
-     how a new entry came to be written with an invented `status=complete`.
-
-     RELEASE VOCAB for in-flight work: an entry sitting on develop with no release
-     cut carries NO `release=` key at all — that ABSENCE is the release-pending
-     state, and it is what `check-releasability` enumerates. At release cut, ADD
-     `release=vX.Y.Z`. Do not write a placeholder: the checker treats ANY value as
-     "already released", so `release=unreleased` silently drops the entry's whole
-     scope out of the pending set and the work never ships. (This supersedes the
-     VEW-9QH4 placeholder convention, which four entries followed until 2026-08-10
-     — the checker rejects it outright. Omitting the key satisfies the same
-     original concern: no version is pre-bumped, and nothing is mislabelled as
-     already shipped.) -->
+<!-- CLOSED TO NEW ENTRIES. Record a change as a fragment,
+     .prawduct/changes/<scope>.md (one file per scope; see docs/release-process.md
+     step 1). The release cut moves fragments into change-log-archive/.
+     A release-pending entry added here makes the release gate refuse
+     (legacy-pending-entry). The entries below are shipped history, preserved
+     verbatim; the retired `chunks=` and `status=` keys some older ones carry are
+     read by nothing. -->
 
 ## 2026-09-09 — A sample is now something the music can be derived from
 <!-- prawduct: type=feature | scope=SMP-6V2K-W2 | release=v1.9.0 -->

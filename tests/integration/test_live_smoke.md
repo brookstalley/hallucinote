@@ -22,7 +22,7 @@ Smokes here are gates for round-trip reliability — when a Live API behavior is
 ### Prerequisites
 
 - Ableton Live 12.4 installed and the active version Hallucinote MCP targets.
-- Hallucinote MCP installed into Live (`/ableton-mcp-install` if not already; after a code change, `/ableton-mode-switch`, then `/mcp` to reconnect Claude Code's bridge and **fully quit + reopen Live** so the Control Surface module reloads — see project memory `project_mcp_reconnect_workflow`).
+- Hallucinote MCP installed into Live (`/ableton-mcp-install` if not already; after a code change, `/mcp` to reconnect Claude Code's bridge first, then `/ableton-mode-switch`, then **fully quit + reopen Live** so the Control Surface module reloads — see project memory `project_mcp_reconnect_workflow`).
 - A new empty Live set (`File → New Live Set`).
 
 ### Steps
@@ -219,7 +219,7 @@ a second push skips every arc as unchanged; group + return + master-
 chain-device arcs ride the same phase.
 
 **Prereqs.** Remote Script refreshed to a build carrying the `perform`
-action (`/ableton-mode-switch` + full Live quit/reopen — the handler is
+action (`/mcp` reconnect, `/ableton-mode-switch`, full Live quit/reopen — the handler is
 Live-side; `a5479db86125` predates it). A set with a group track
 (closes lom-probe-results.md row 13's opportunistic re-verify in a real
 song) and a device on the master chain (placed manually — DEV-2M9K —

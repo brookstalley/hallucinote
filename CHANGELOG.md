@@ -2,7 +2,8 @@
 
 This is the public release record: what changed in each version, written for
 people using Hallucinote. It is distilled at release time from the internal
-engineering change-log (`.prawduct/change-log.md`), which carries the full
+engineering change record (`.prawduct/change-log-archive/`, and
+`.prawduct/change-log-archive.md` up to v1.9.0), which carries the full
 per-fix narratives if you want the deep story behind any entry.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);

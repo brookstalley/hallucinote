@@ -81,7 +81,11 @@ change song builds. For dev sessions, editable is correct.
 ## The unavoidable boundary crossing — make it one command
 
 Switching activities still = re-vendor the Remote Script to the target checkout's
-fingerprint + restart Live. That is **`/hallucinote:ableton-mode-switch`**:
+fingerprint + restart Live. That is **`/hallucinote:ableton-mode-switch`**.
+If the source under the running server changed (an edit, a `git pull`, a
+`git checkout`), run `/mcp` → reconnect before it: a stale server is told to
+respawn and nothing is vendored. What the skill does:
+
 
 1. it reads `ableton://server/info` and runs `switch-status`, which names the
    checkout serving Live (its project root and git branch, or the marketplace

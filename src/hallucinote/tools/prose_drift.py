@@ -58,14 +58,24 @@ logger = logging.getLogger(__name__)
 # sample and pack names, and a device vocabulary built from them turns ordinary
 # words into "devices" — the noisy gate this check must not become.
 #
-# `midi_effects` is left out too. Its devices are named with the words
-# composers use for the music itself — Chord, Pitch, Scale, Velocity, Random —
-# and a sentence that opens "Chord roots (MIDI)." or "Velocity stays low" is
-# about the music, not a device. Run over a real song corpus with it included,
-# those names were more than half of all findings and none of them was a
-# device claim. Tighten this set before ever adding a per-song exemption.
+# `midi_effects` is in by owner ruling (2026-12-22, #220). Some of its devices
+# are named with everyday musical words; `COMMON_WORD_DEVICES` handles those.
 DEVICE_ROOTS: frozenset[str] = frozenset(
-    {"instruments", "audio_effects", "drums"}
+    {"instruments", "audio_effects", "midi_effects", "drums"}
+)
+
+# Devices whose whole name is one word composers use for the music itself. A
+# sentence opening "Chord roots (MIDI)." or "Velocity stays low" is not naming
+# a device, so these count only when `_names_a_device` says the usage does.
+# Matched plainly, they were 11 of 21 findings over a real song corpus and none
+# was a device claim.
+#
+# This is not the device whitelist the module docstring rejects: a name missing
+# here is matched plainly, so an omission makes the check noisy, never blind.
+# Names that do not double as ordinary capitalised prose stay out
+# (`Arpeggiator`; `Note Length`, which prose would write "Note length").
+COMMON_WORD_DEVICES: frozenset[str] = frozenset(
+    {"Chord", "Pitch", "Random", "Scale", "Velocity"}
 )
 
 # A preset (`Hard Punch.adv`, `808 Core Kit.adg`) or a sample (`Kick 909.wav`)
@@ -205,6 +215,63 @@ def _mention_pattern(vocabulary: Iterable[str]) -> re.Pattern[str] | None:
 def _flexible(name: str) -> str:
     """``name`` as a regex whose words match across any run of whitespace."""
     return r"\s+".join(re.escape(w) for w in name.split())
+
+
+# "Scale device", "Random MIDI effect": the prose says outright it is a device.
+_DEVICE_NOUN_AFTER = re.compile(
+    r"[`'\"]?\s+(?:MIDI\s+)?(?:devices?|effects?|plug-?ins?)\b", re.IGNORECASE,
+)
+# "the Pitch knob", "a Velocity curve": a control or a note property.
+_CONTROL_NOUN_AFTER = re.compile(
+    r"[`'\"]?\s+(?:param(?:eter)?s?|knobs?|dials?|macros?|controls?|lanes?|"
+    r"values?|curves?|envelopes?|automation)\b",
+    re.IGNORECASE,
+)
+# "Pitch Coarse", "Scale Mode": the first word of a longer proper name.
+_CAPITALISED_AFTER = re.compile(r"[ \t]+[A-Z]")
+# A signal-chain arrow or plus on either side: "Chord -> Arpeggiator".
+_CHAIN_BEFORE = re.compile(r"(?:->|→|\+)\s*[`'\"]?$")
+_CHAIN_AFTER = re.compile(r"[`'\"]?\s*(?:->|→|\+)")
+# The word (or comma) directly before the name, and the whitespace between.
+_LEAD_IN = re.compile(r"(?:(?P<word>[A-Za-z]+)|,)(?P<gap>\s+)[`'\"]?$")
+# Words that cannot end a sentence or a heading, so a capital after one is a
+# proper name even when the lead-in is itself capitalised ("The Scale snaps")
+# or the name wrapped onto the next line.
+_LEADS_ON = frozenset(
+    "a an the this that another one its our by with via through into from to "
+    "after before behind and or of on uses using".split()
+)
+
+
+def _names_a_device(text: str, start: int, end: int) -> bool:
+    """Whether the common word at ``text[start:end]`` is used as a device name.
+
+    Yes when a device noun follows it, when it sits in an arrow or plus chain,
+    or when its capital has no other explanation: it is mid-sentence, straight
+    after a lowercase word, an article or a comma. No when it opens a sentence,
+    line, label or parenthesis (where any word is capitalised), belongs to a
+    longer capitalised name, or is followed by a control noun.
+
+    The cost, accepted: a bare opener such as "Random on the hats." passes,
+    because nothing in it separates the device from the word.
+    """
+    if _DEVICE_NOUN_AFTER.match(text, end):
+        return True
+    if _CONTROL_NOUN_AFTER.match(text, end) or _CAPITALISED_AFTER.match(text, end):
+        return False
+    before = text[:start]
+    if _CHAIN_BEFORE.search(before) or _CHAIN_AFTER.match(text, end):
+        return True
+    lead = _LEAD_IN.search(before)
+    if lead is None:
+        return False
+    word = lead.group("word")
+    if word is not None and word.lower() in _LEADS_ON:
+        return True
+    # A line break may start a new item, so only `_LEADS_ON` reaches across it.
+    if "\n" in lead.group("gap"):
+        return False
+    return word is None or word.islower()
 
 
 # --- what was built -----------------------------------------------------------
@@ -491,7 +558,11 @@ def scan_prose(
         readable = b.text
         if shown_pattern is not None:
             readable = shown_pattern.sub(lambda m: " " * len(m.group(0)), readable)
-        mentions = list(pattern.finditer(readable)) if pattern else []
+        mentions = [
+            m for m in (pattern.finditer(readable) if pattern else ())
+            if m.group(0) not in COMMON_WORD_DEVICES
+            or _names_a_device(readable, m.start(), m.end())
+        ]
         # A device name that contains the word (`Envelope Follower`) is a
         # device, not a claim about automation.
         masked = readable

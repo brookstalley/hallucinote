@@ -29,8 +29,8 @@ notes that kept audio opt-out; those notes (root `conftest.py`, the `audio` mark
 pins that numba reads the exported directory. A separate local crash is NOT
 fixed: on macOS, a fresh venv segfaults numba tests under `pytest -n 2` or more,
 with develop's conftest too, while `-n 1` passes; the pool does not hit it.
-Full pool run after
-`testament reset hallucinote`: 6636 passed, 2 skipped.
+A full pool run after
+`testament reset hallucinote` passed; the evidence store holds the counts.
 
 **Consumer note:** none; this is a test-infrastructure change. Each pytest process now JIT-compiles
 librosa once, which costs about 1.5x the audio tests' time; an explicit

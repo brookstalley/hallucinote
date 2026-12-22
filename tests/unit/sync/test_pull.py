@@ -1397,6 +1397,39 @@ def test_score_globals_pull_differing_only_by_loop_makes_no_mutation(
     assert len(out.notes) == 1
 
 
+def test_a_global_left_by_an_auditioned_section_scene_is_not_stored_as_bar_one(
+    conn, song, session,
+):
+    """Launching the chorus scene leaves Live at the chorus tempo and meter.
+    Storing those as bar 1's would rewrite the opening of the song."""
+    M.add_tempo_point(conn, song_id=song, start_bar=1.0, tempo_bpm=120.0)
+    M.add_tempo_point(conn, song_id=song, start_bar=9.0, tempo_bpm=140.0)
+    M.add_time_signature_point(conn, song_id=song, start_bar=1.0,
+                               numerator=4, denominator=4)
+    M.add_time_signature_point(conn, song_id=song, start_bar=9.0,
+                               numerator=7, denominator=8)
+
+    def _pull(bpm, num, den):
+        return pull.apply_pull_results(
+            conn, [_result("session_info", {
+                "tempo": bpm, "signature": {"numerator": num, "denominator": den},
+            })], song_id=song, session_id=session,
+        )
+
+    out = _pull(140.0, 7, 8)
+    assert out.mutations == 0
+    assert [w for w in out.warnings if "140 bpm" in w and "bar 9" in w]
+    assert [w for w in out.warnings if "7/8" in w and "bar 9" in w]
+    assert Q.get_tempo_map(conn, song)[0]["tempo_bpm"] == 120.0
+    assert Q.get_time_signature_map(conn, song)[0]["numerator"] == 4
+
+    # A value no section authors is still an edit, and still lands.
+    out = _pull(126.0, 3, 4)
+    assert out.mutations == 2
+    assert Q.get_tempo_map(conn, song)[0]["tempo_bpm"] == 126.0
+    assert Q.get_time_signature_map(conn, song)[0]["numerator"] == 3
+
+
 def test_schema_has_no_view_state_columns():
     """View state is deliberately not round-tripped (#250): a pulled loop or
     zoom column would have no git-tracked source, so the next rebuild would

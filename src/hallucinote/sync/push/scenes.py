@@ -20,7 +20,9 @@ arrangement tempo or meter automation target, so the global value set by the
 and the mix report ever play. A scene's own tempo and meter DO take effect, but
 only when that scene is launched in session view. So this is an auditioning
 aid: while the composer fires section scenes, Live's clock and metronome follow
-the song's section tempo and meter changes.
+the song's section tempo and meter changes. Live keeps a launched scene's values
+as the set's global ones afterwards, so a render needs a push first, and the
+score-globals pull does not store them as bar 1's (``sync/pull/mix.py``).
 """
 from __future__ import annotations
 
@@ -47,9 +49,11 @@ _SCENE_NUMERATOR_RANGE = (1, 99)
 _BOUND_ALERT = (
     "scene tempo / meter: the section changes in this song are written to the "
     "section SCENES, and a scene's tempo and meter take effect only when that "
-    "scene is launched in session view. The arrangement, the render and the "
-    "mix report are unaffected — they play the bar-1 tempo and meter "
-    "throughout."
+    "scene is launched in session view. The arrangement and the render play "
+    "one tempo and meter throughout: bar 1's, as this push leaves them. "
+    "Launching a section scene changes them for the whole set and Live keeps "
+    "them, so after auditioning, push again before a render — the push puts "
+    "bar 1's tempo and meter back."
 )
 
 

@@ -124,5 +124,6 @@ Ratified 2026-08-10. These bind future work; the narrative above describes it.
   Why: additive migration lives only in `init_db`, so a bare connect reads a stale schema
   and crashes legacy databases — the open-side sibling of mutator discipline, and a failure
   that surfaces far from its cause.
+  Enforced by: `tests/preferences/test_song_dbs_open_through_init_db.py`.
   Rulings: [[Open an existing song DB through `init_db` (migrate-on-open) — bare `connect()` reads a stale schema and crashes]],
   [[The schema canary checks column PRESENCE, not column DEFINITION]]

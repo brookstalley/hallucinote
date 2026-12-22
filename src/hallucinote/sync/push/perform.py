@@ -840,11 +840,20 @@ def verify_cost_line(arc_count: int, samples_per_arc: int) -> str:
     )
 
 
-def _verify_sample_beats(bps: list[dict[str, Any]], k: int) -> list[float]:
+def _verify_sample_beats(
+    bps: list[dict[str, Any]], k: int, *, time_tol: float,
+) -> list[float]:
     """Up to ``k`` beats to read an arc at, chosen where a flat lane would be
     most visibly wrong.
 
-    Priority: the midpoint of each ramping segment, steepest first; then the
+    First, when ``k`` allows two, the pair of candidates whose authored bands
+    (the curve's range over ``time_tol`` either side, which is what
+    :func:`_judge_arc` holds a read against) lie furthest apart. No flat lane
+    can pass both unless none of the candidates separates one. Without that
+    pair, a ride that goes up and down repeatedly would be read only at its
+    ramps' midpoints, which all share one value.
+
+    The rest by priority: the midpoint of each ramping segment, steepest first; then the
     ends of those segments; then the midpoints of held stretches, longest
     first. For a two-point ramp at the default ``k=3`` that is both ends and
     the middle. Uniform sampling of a mostly-flat arc can agree with a stale
@@ -871,6 +880,11 @@ def _verify_sample_beats(bps: list[dict[str, Any]], k: int) -> list[float]:
     candidates.extend((t0 + t1) / 2.0 for (_, t0, t1) in holding)
     if not candidates:
         candidates = [float(bps[0]["time_beats"])]
+    if k >= 2:
+        bands = [(b, *curve_range(bps, b - time_tol, b + time_tol)) for b in candidates]
+        highest = max(bands, key=lambda band: band[1])[0]
+        lowest = min(bands, key=lambda band: band[2])[0]
+        candidates = [highest, lowest, *candidates]
     chosen: list[float] = []
     for beat in candidates:
         if any(abs(beat - c) <= _VERIFY_SAME_BEAT_EPS for c in chosen):
@@ -1181,7 +1195,9 @@ def verify_perform_arcs(
 
     # (result arc, planned arc, sample beats); samples collected per arc.
     plans = [
-        (arc, plan_arc, _verify_sample_beats(plan_arc["breakpoints"], samples_per_arc))
+        (arc, plan_arc, _verify_sample_beats(
+            plan_arc["breakpoints"], samples_per_arc, time_tol=time_tol,
+        ))
         for (arc, plan_arc) in targets
     ]
     collected: list[list[dict[str, Any]]] = [[] for _ in plans]

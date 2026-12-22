@@ -1676,6 +1676,41 @@ def test_verify_does_not_report_a_ramp_shorter_than_one_tick(
     assert report.verdicts[eid] == VERIFY_UNVERIFIABLE
 
 
+@pytest.fixture
+def zigzag_arc(conn, song, master):
+    """Up, down, up over the same span: every ramp's midpoint is 0.5."""
+    eid = M.create_envelope(
+        conn, song_id=song, target_kind="mixer_volume", target_track_id=master,
+    )
+    M.replace_breakpoints(conn, envelope_id=eid, breakpoints=[
+        {"time_beats": 0.0, "value": 0.0},
+        {"time_beats": 4.0, "value": 1.0},
+        {"time_beats": 8.0, "value": 0.0},
+        {"time_beats": 12.0, "value": 1.0},
+    ])
+    return eid
+
+
+@pytest.mark.parametrize("samples", [2, 3, 5])
+def test_verify_a_repeating_ride_is_told_from_a_flat_lane(
+    conn, song, session, zigzag_arc, samples,
+):
+    """A correct recording verifies, and a lane stuck at the midpoints' shared
+    value diverges. Read at the midpoints alone, the two look the same."""
+    _, planned = _batch_arcs(_plan(conn, song, session))
+
+    tracking = _FakeLive(lanes={"master volume": _curve_lane(planned[0])})
+    report, _ = _verify(
+        planned, [_recorded(zigzag_arc)], tracking, samples_per_arc=samples)
+    assert report.verdicts == {zigzag_arc: VERIFY_VERIFIED}
+    assert len(tracking.seeks()) <= samples + 1  # and one to restore
+
+    report, _ = _verify(
+        planned, [_recorded(zigzag_arc)], _FakeLive(static=0.5),
+        samples_per_arc=samples)
+    assert report.verdicts == {zigzag_arc: VERIFY_DIVERGED}
+
+
 def test_verify_reads_only_arcs_the_handler_reports_recorded(
     conn, song, session, master_arc, linked_group,
 ):

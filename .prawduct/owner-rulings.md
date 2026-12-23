@@ -35,3 +35,9 @@ Also: "Protect your context, use subagents when necessary."
    Pitch, Random, Scale and Velocity, a bare sentence opener such as "Random on the hats."
    goes unreported, because flagging it would flag every sentence that starts with one of
    those words.
+
+## 2026-12-22 — norm health sweep approved (owner: "Yes to norm health")
+
+The overdue norm health sweep (`/prawduct:janitor`) is to be run as part of this backlog
+run. Timing was offered as "after wave 2 lands", so that it measures a settled tree rather
+than one still being merged into; the owner's yes was to that offer.

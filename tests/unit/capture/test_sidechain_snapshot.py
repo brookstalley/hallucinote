@@ -27,8 +27,12 @@ from hallucinote.capture import (
     replay_capture,
     unreadable_sidechain_source_warning,
 )
-from hallucinote.db import init_db, mutations as M, queries as Q  # noqa: F401
-from hallucinote.db import events as E
+from hallucinote.db import (  # noqa: F401
+    events as E,
+    init_db,
+    mutations as M,
+    queries as Q,
+)
 
 # The hand-built fixtures here are unstamped (no `snapshot_version`) and one uses
 # Live's `<letter>-` prefixed return name — both emit working-as-intended

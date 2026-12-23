@@ -9,7 +9,8 @@ stays 4/4-shaped.
 """
 from __future__ import annotations
 
-from typing import Any, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 from hallucinote.generators.primitives import (
     METAL_GALLOP_OFFSETS,

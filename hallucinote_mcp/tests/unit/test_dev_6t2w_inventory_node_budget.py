@@ -13,14 +13,13 @@ total work regardless of how many non-loadable folders the tree contains.
 """
 from __future__ import annotations
 
+import pytest
+
 from hallucinote_mcp import schema
 from hallucinote_mcp.dispatcher import dispatch
 from hallucinote_mcp.handlers import browser as B
 from hallucinote_mcp.testing import isolated_actions
 from hallucinote_mcp.wire import Request
-
-import pytest
-
 
 # ---------- minimal fakes (self-contained; do not edit the shared file) ----------
 

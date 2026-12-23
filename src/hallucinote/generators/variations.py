@@ -22,7 +22,8 @@ it is unambiguously bookkeeping.
 """
 from __future__ import annotations
 
-from typing import Any, Literal, Sequence
+from collections.abc import Sequence
+from typing import Any, Literal
 
 from hallucinote.theory.model import Mode, pc_name
 

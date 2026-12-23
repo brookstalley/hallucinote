@@ -37,7 +37,7 @@ cycles on 2026-06-13).
 
 Read the MCP resource **`ableton://server/info`**. It returns
 `{version, base_version, fingerprint, package_root}` for the running server and has
-**no Live dependency** (so it answers with Live closed, which install requires).
+**no Live dependency** (so it answers whether Live is open or closed).
 Keep its `version` as `SERVER_VERSION` and `package_root` as `SERVER_ROOT`.
 
 - **Read succeeds** → you have the authoritative `SERVER_VERSION` + `SERVER_ROOT`;
@@ -73,7 +73,8 @@ The JSON report blocks you act on:
   interpreter's — you **must** vendor from `SERVER_ROOT` in Step 3 (`--from-package-root`);
   vendoring the invoking copy would re-create the mismatch.
 
-- **`live.is_running`** — `true` → refuse (Live caches Control Surfaces at startup and can lock files); `null` → ask the user to confirm Live is fully quit (⌘Q, not just the window).
+- **`live.is_running` on macOS (`platform == "darwin"`)** — `true` or `null` → warn and proceed. Say, before vendoring: *"Live is open. The vendor is atomic and safe while it runs, but Live caches Control Surface modules at startup, so you must fully quit and reopen Live afterwards — ⌘Q, not just the window."* Remember that Live was running: Step 5a then uses the **update** checklist, whose quit-and-reopen line is the user's step. `null` means the probe failed, and it is treated the same way because being quit is no longer required — only restarting afterwards is. (Why this is safe, measured: `docs/known-issues.md` → *Re-vendoring while Live is open is inert until Live restarts*.)
+- **`live.is_running` on Windows (`platform == "win32"`)** — `true` → refuse and ask the user to quit Live first (Windows can hold a lock on the install directory, and nobody has measured a swap under a running Live there); `null` → ask the user to confirm Live is fully quit. On any other platform, do the same as Windows: the evidence that makes a running Live safe is macOS-only.
 - **`platform == "linux"`** → warn (Live doesn't officially ship for Linux); show the Wine candidate and ask before proceeding.
 - **`user_library.candidates`** — the User Library options (Step 2).
 - **`live.installed_versions`** — multiple entries sharing one User Library is normal (one install covers all); empty → ask before continuing.
@@ -159,6 +160,11 @@ python -m hallucinote_mcp.cli install-analyzer --user-library "<chosen User Libr
 
 Add `--force` to overwrite an existing device **only after confirming** (the
 `matches: false` case above) — the user may have customized it via the Max GUI.
+
+**Live open?** Replacing the device is fine while Live runs — Live does not hold
+the `.amxd` open — **except during a render or capture**. Ask whether one is in
+flight and wait for it to finish if so: an analyzer instantiated after the swap
+would load the new device into a session whose other instances run the old one.
 Prints `{"ok": true, "target": ..., "replaced_existing": ...}`; on `ok: false`,
 show the error.
 
@@ -220,11 +226,17 @@ menu — that surfaces a vending-machine framing and teaches nothing.
 Classify from the preflight report you already have:
 
 - **Update / reinstall** — preflight showed a Remote Script already installed
-  (`remote_script.candidates[*].installed == true`) and/or `hallucinote-mcp` was
-  already listed in `/mcp` (Step 4 found it connected). Only the server **code**
-  changed.
-- **Fresh install** — neither was true before this run. Claude Code has never
+  (`remote_script.candidates[*].installed == true`), and/or `hallucinote-mcp` was
+  already listed in `/mcp` (Step 4 found it connected), and/or **Live was running
+  during the vendor** (`live.is_running` was `true` or `null` in Step 1). Only the
+  server **code** changed — or Live is still holding the old code in memory.
+- **Fresh install** — none of those was true before this run. Claude Code has never
   loaded this server.
+
+When Live was running during the vendor, the install is **not working yet** and
+must not be reported as working: Live is still running the Control Surface it
+loaded at startup. The quit-and-reopen line below is the user's step, unchecked,
+and success waits on it plus the `/mcp` reconnect.
 
 > **Critical, update case:** if *you (the agent)* ran this skill through the live
 > `hallucinote-mcp` connection, you just replaced the code that connection runs.
@@ -247,7 +259,7 @@ version strings from preflight.
 - [x] ~~**Me** — Remote Script re-vendored in the User Library (old copy removed first, atomically)~~
 - [x] ~~**Me** — version handshake will match (vendored `<vendored_version>` == running server `<SERVER_VERSION>`, INS-3W8P)~~
 - [x] ~~**Me** — MCP server: provided by the `hallucinote` plugin (uv-launched from the committed lock) — nothing written~~
-- [ ] **You** — Reopen Ableton Live so it loads the refreshed Control Surface (the *Hallucinote* slot is almost certainly still assigned — just reopen; re-check Preferences only if not)
+- [ ] **You** — Quit Ableton Live fully (⌘Q, not just the window) and reopen it, so it loads the refreshed Control Surface (the *Hallucinote* slot is almost certainly still assigned — just reopen; re-check Preferences only if not)
 - [ ] **You** — Run `/mcp` → `hallucinote-mcp` → reconnect *(required to finish)*
 
 Then, as plain prose: the reconnect is REQUIRED and only the user can do it — the
@@ -301,7 +313,11 @@ user's next message is "I want to make…", and you continue from there.
 
 - **Permission denied** on the User Library: tell the user; don't try sudo. The
   CLI surfaces the OS error in its JSON.
-- **Live is running**: refuse (Step 1 caught this).
+- **Live is running**: on macOS, warn and proceed; the restart is the post-install
+  step, not a precondition (Step 1, Step 5a). On Windows, stop until Live is quit.
+- **Switching an existing install to another checkout** (dev ↔ music, a
+  different `--plugin-dir`): that is `/ableton-mode-switch`, which re-vendors to
+  whatever server is running without the first-install questions.
 - **Multiple Live installs**: they share one User Library by default — one install
   covers all. Ask only if the user configured per-version libraries.
 - **uv missing**: preflight's `uv.present == false` → the plugin can't launch the

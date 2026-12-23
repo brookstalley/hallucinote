@@ -55,7 +55,7 @@ NOT a parallel mix bake:
 ## Available domains
 
 - `mix-state` — track volume / pan / mute / solo / arm / color, return volume / pan, master volume / pan, sends. Also ingests global tempo + signature (free ride-along).
-- `score-globals` — global tempo + signature (bar-1 rows), plus master volume / pan as a free ride-along (one `ableton_session(action='info')` probe carries all of it). Cheaper than `mix-state` if that's all you've changed — but because of the master ride-along it can still arm the replay guard.
+- `score-globals` — global tempo + signature (bar-1 rows), plus master volume / pan as a free ride-along (one `ableton_session(action='info')` probe carries all of it). A tempo or meter that a later section authors is not stored as bar 1's; pull warns instead, because launching that section's scene leaves Live there. Cheaper than `mix-state` if that's all you've changed — but because of the master ride-along it can still arm the replay guard. Both this and `mix-state` also report the arrangement loop region on stderr, under "read from Live, NOT stored" (#250): it names the bars and the sections the loop covers, and writes nothing.
 - `cue-points` — arrangement cue positions + names. Name diffs are informational warnings (DB-side names are user-authoritative).
 - `devices` — top-level device chain on each linked track + return: positional `(kind, display_name)` diff. Nested chains live in `nested-rack-chains`; per-device parameter VALUES live in `device-parameters`.
 - `nested-rack-chains` — one level of nested chains under each rack device. Run after `devices`. Recursively nested racks deferred.
@@ -117,9 +117,8 @@ For each `call` in `plan.calls`:
 - On success: `{"key": call.key, "ok": true, "tool": call.tool, "result": <response>}`.
 - On failure: `{"key": ..., "ok": false, "tool": ..., "error": "<message>"}`.
 
-**Result shapes follow the contract the CLI's `plan` documents.** Each domain's response normalization happens in the apply layer; pass raw MCP shapes through unless the planner's per-key documentation says otherwise. Two cases where the skill MUST normalize before adding to results:
+**Result shapes follow the contract the CLI's `plan` documents.** Each domain's response normalization happens in the apply layer; pass raw MCP shapes through unless the planner's per-key documentation says otherwise. The cases where the skill MUST normalize before adding to results are below. (`session_info`'s `signature` needs no conversion: apply accepts both the `{numerator, denominator}` dict and the legacy `"<n>/<d>"` string.)
 
-- `session_info` — convert `signature` from `{numerator, denominator}` to legacy `"<n>/<d>"` string form.
 - `track_info` — rename `kind` field to `type`.
 - `track_sends` — reshape `sends` list to `{return_name: value}` dict.
 - `cue_points_list` — unwrap the `cue_points` array (the list itself, not the wrapper).
@@ -140,7 +139,7 @@ Writes JSON summary to stdout: `{mutations, no_ops, skipped_unlinked, unreadable
 
 ### Step 4 — Report
 
-**FIRST: if the command exited non-zero or `unreadable > 0`** (PULL-DRIFT-DETECT), the pull could NOT read some probes — pulled state is incomplete (usually a Live ↔ Remote-Script version mismatch). Tell the user how many probes were unreadable and that the pull is incomplete, and do NOT say "DB already matches" — "couldn't read" is not "no drift". Suggest relaunching dev-mode + `/ableton-mcp-install`, then retry.
+**FIRST: if the command exited non-zero or `unreadable > 0`** (PULL-DRIFT-DETECT), the pull could NOT read some probes — pulled state is incomplete (usually a Live ↔ Remote-Script version mismatch). Tell the user how many probes were unreadable and that the pull is incomplete, and do NOT say "DB already matches" — "couldn't read" is not "no drift". Suggest `/ableton-mode-switch` (it re-vendors the Remote Script to the running server and hands over the Live restart), then retry; if the checkout was edited or pulled since the server started, the user runs `/mcp` → reconnect before it.
 
 Otherwise show the user:
 

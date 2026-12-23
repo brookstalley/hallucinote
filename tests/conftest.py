@@ -81,7 +81,10 @@ def pytest_report_header(config):
 #
 # Docs: https://hypothesis.readthedocs.io/
 
-from hypothesis import settings, HealthCheck  # noqa: E402  (deliberate section import — see banner above)
+from hypothesis import (  # noqa: E402  (deliberate section import — see banner above)
+    HealthCheck,
+    settings,
+)
 
 # Both profiles disable the per-example wall-clock deadline (default 200ms):
 # under pytest-xdist the workers contend for CPU and an example that takes
@@ -106,3 +109,4 @@ settings.register_profile(
 
 # Default to dev; CI sets HYPOTHESIS_PROFILE=ci
 settings.load_profile("dev")
+

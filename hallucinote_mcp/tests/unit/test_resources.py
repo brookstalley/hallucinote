@@ -17,7 +17,6 @@ from hallucinote_mcp.server import (
     registered_resource_uris,
 )
 
-
 # ---------- Surface lock ----------
 
 
@@ -232,8 +231,7 @@ def test_live_backed_session_snapshot_composition(monkeypatch):
 
 
 def test_live_backed_browser_tree_delegates_with_root(monkeypatch):
-    from hallucinote_mcp import resources as res_mod
-    from hallucinote_mcp import server as server_mod
+    from hallucinote_mcp import resources as res_mod, server as server_mod
 
     captured: list[tuple[str, str, dict]] = []
 
@@ -254,8 +252,7 @@ def test_live_backed_browser_tree_delegates_with_root(monkeypatch):
 
 
 def test_live_backed_plugins_delegates(monkeypatch):
-    from hallucinote_mcp import resources as res_mod
-    from hallucinote_mcp import server as server_mod
+    from hallucinote_mcp import resources as res_mod, server as server_mod
 
     calls: list[tuple[str, str]] = []
     monkeypatch.setattr(
@@ -323,6 +320,7 @@ def test_primer_resource_count_matches_actual_registry():
     caught here — the test asserts the quoted total matches
     `len(RESOURCE_URIS) + len(RESOURCE_TEMPLATE_URIS)`."""
     import re
+
     from hallucinote_mcp.server import PRIMER
 
     total = len(RESOURCE_URIS) + len(RESOURCE_TEMPLATE_URIS)

@@ -11,10 +11,10 @@ from __future__ import annotations
 import pytest
 
 from hallucinote.capture import (
+    _capture_nested_chains,
     assemble_snapshot_via_probes,
     chain_authored_props,
     replay_capture,
-    _capture_nested_chains,
 )
 from hallucinote.db import init_db, queries as Q
 

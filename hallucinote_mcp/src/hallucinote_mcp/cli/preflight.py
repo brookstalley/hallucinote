@@ -11,8 +11,7 @@ import json
 import pathlib
 import sys
 
-from .. import __version__
-from .. import install_paths as P
+from .. import __version__, install_paths as P
 
 # The advisory diff names files so the reader can weigh them; past a couple of
 # dozen the list stops informing and the exact `differing_count` carries the

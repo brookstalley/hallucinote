@@ -36,31 +36,17 @@ from __future__ import annotations
 # Module aliases preserved as attributes of the original push.py — external
 # code accesses `push.Q` directly.
 import json
+
 from hallucinote.db import mutations as M, queries as Q
 
 from ._core import (
-    ToolCall,
     PushPlan,
-    _meter_at_bar,
-    _split_bar,
-    _position_bar_to_beats,
-    _notes_for_mcp,
+    ToolCall,
     _breakpoints_for_mcp,
-)
-from .tempo import (
-    plan_push_tempo_map,
-    plan_push_time_signature_map,
-)
-from .tracks import (
-    plan_push_song_tracks,
-    plan_push_song_returns,
-)
-from .clips import (
-    plan_push_clip,
-    plan_push_clips,
-)
-from .scenes import (
-    plan_push_scenes,
+    _meter_at_bar,
+    _notes_for_mcp,
+    _position_bar_to_beats,
+    _split_bar,
 )
 from .arrangement import (
     plan_push_arrangement,
@@ -69,82 +55,96 @@ from .arrangement import (
     plan_push_cue_points,
     plan_push_sections,
 )
-from .mix import (
-    _MIXER_FIELDS,
-    plan_push_mix,
+from .clips import (
+    plan_push_clip,
+    plan_push_clips,
 )
 from .devices import (
-    plan_push_devices,
-    plan_push_device_sidechain,
-    classify_load_target,
     _emit_device_calls,
-)
-from .routing import (
-    plan_push_routing,
+    classify_load_target,
+    plan_push_device_sidechain,
+    plan_push_devices,
 )
 from .envelopes import (
-    _LOSSY_CURVE_HINTS,
-    plan_push_envelopes,
-    plan_push_envelopes_for_clip,
+    _clip_and_track_indices,
+    _clip_local_breakpoints,
+    _CoveringPlacement,
+    _emit_device_parameter_envelope,
+    _emit_mixer_envelope,
+    _emit_note_expression_envelope,
+    _emit_send_envelope,
+    _emit_session_clip_envelope_post_warnings,
+    _envelope_beat_range,
+    _note_staircase,
+    _resolve_and_translate_to_session_clip,
+    _resolve_envelope_session_clip,
     _track_kind_for_envelope,
+    _warn_extra_placements,
+    _warn_multiple_covering_clips,
+    _warn_trimmed_placement,
     classify_envelope_route,
     envelope_hosting_clip_ids,
     envelope_hosts_by_clip,
-    _clip_and_track_indices,
-    _CoveringPlacement,
-    _resolve_envelope_session_clip,
-    _clip_local_breakpoints,
-    _envelope_beat_range,
-    _emit_note_expression_envelope,
-    _warn_lossy_curve_hints,
-    _warn_multiple_covering_clips,
-    _warn_trimmed_placement,
-    _warn_extra_placements,
-    _resolve_and_translate_to_session_clip,
-    _emit_session_clip_envelope_post_warnings,
-    _emit_device_parameter_envelope,
-    _emit_mixer_envelope,
-    _emit_send_envelope,
+    plan_push_envelopes,
+    plan_push_envelopes_for_clip,
+)
+from .mix import (
+    _MIXER_FIELDS,
+    plan_push_mix,
 )
 from .perform import (
     envelope_fingerprint,
     plan_push_performed_automation,
     record_perform_result,
 )
-from .probe import (
-    CANONICAL_DEFAULT_SCAFFOLD_TRACK_NAMES,
-    CANONICAL_DEFAULT_SCAFFOLD_RETURN_NAMES,
-    CleanupScaffoldPlan,
-    plan_cleanup_default_scaffold,
-    ClipPruneTarget,
-    ClipPrunePlan,
-    plan_clip_prune,
-    ProbeAndLinkResult,
-    probe_and_link,
-    DeviceLinkReconcileResult,
-    linked_device_parents,
-    reconcile_device_links,
-    _match_devices_for_linked_parents,
-    _flag_case_near_matches,
-    CoherenceResult,
-    check_coherence,
-)
 from .plan import (
-    PushPhase,
-    PhaseOrderError,
+    _ACK_ONLY_KINDS,
+    _LINK_KINDS,
+    _PHASE_DEPS,
+    _PHASE_NAMES,
+    KNOWN_RESULT_KEY_KINDS,
     LiveArrangementProbe,
-    resolve_live_arrangement_probe,
     LiveDeviceProbe,
     LiveSessionClipProbe,
-    resolve_live_device_probe,
-    _PHASE_NAMES,
-    _PHASE_DEPS,
-    validate_phase_order,
-    plan_push_song,
-    _LINK_KINDS,
-    _ACK_ONLY_KINDS,
-    KNOWN_RESULT_KEY_KINDS,
+    PhaseOrderError,
+    PushPhase,
     apply_push_results,
+    plan_push_song,
+    resolve_live_arrangement_probe,
+    resolve_live_device_probe,
+    validate_phase_order,
+)
+from .probe import (
+    CANONICAL_DEFAULT_SCAFFOLD_RETURN_NAMES,
+    CANONICAL_DEFAULT_SCAFFOLD_TRACK_NAMES,
+    CleanupScaffoldPlan,
+    ClipPrunePlan,
+    ClipPruneTarget,
+    CoherenceResult,
+    DeviceLinkReconcileResult,
+    ProbeAndLinkResult,
+    _flag_case_near_matches,
+    _match_devices_for_linked_parents,
+    check_coherence,
+    linked_device_parents,
+    plan_cleanup_default_scaffold,
+    plan_clip_prune,
+    probe_and_link,
+    reconcile_device_links,
+)
+from .routing import (
+    plan_push_routing,
+)
+from .scenes import (
+    plan_push_scenes,
+)
+from .tempo import (
+    plan_push_tempo_map,
+    plan_push_time_signature_map,
+)
+from .tracks import (
+    plan_push_song_returns,
+    plan_push_song_tracks,
 )
 
 __all__ = [
@@ -188,7 +188,6 @@ __all__ = [
     # Routing (RTE-1K9T)
     "plan_push_routing",
     # Envelopes
-    "_LOSSY_CURVE_HINTS",
     "plan_push_envelopes",
     "plan_push_envelopes_for_clip",
     "plan_push_performed_automation",
@@ -204,7 +203,7 @@ __all__ = [
     "_clip_local_breakpoints",
     "_envelope_beat_range",
     "_emit_note_expression_envelope",
-    "_warn_lossy_curve_hints",
+    "_note_staircase",
     "_warn_multiple_covering_clips",
     "_warn_trimmed_placement",
     "_warn_extra_placements",

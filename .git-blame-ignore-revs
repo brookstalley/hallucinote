@@ -1,0 +1,5 @@
+# Mechanical, behaviour-free sweeps — skip in blame with
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# #487: ruff I001 + UP autofix across the tree
+a74e21fbb2fbdba4034d1a678c77f00a97da79d2

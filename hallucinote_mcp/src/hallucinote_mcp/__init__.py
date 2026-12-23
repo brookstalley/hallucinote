@@ -10,8 +10,8 @@ the version handshake detect SOURCE drift between the MCP server side and
 the Remote Script side — the W2-5 root cause behind hours of debugging
 when chunks A/B/C/D's source updates hadn't propagated into Live's User
 Library. Any change to those files invalidates the fingerprint; the
-handshake then surfaces a structured "Remote Script outdated, re-run
-/ableton-mcp-install" error.
+handshake then surfaces a structured "Remote Script outdated" error whose hint
+sends the user to /ableton-mode-switch.
 """
 from __future__ import annotations
 
@@ -96,7 +96,7 @@ def _compute_content_fingerprint(pkg_root: Path | None = None) -> str:
     return hasher.hexdigest()[:12]
 
 
-def hash_path_into(hasher: "hashlib._Hash", path: Path, rel: str) -> None:
+def hash_path_into(hasher: hashlib._Hash, path: Path, rel: str) -> None:
     """Mix one file's path + content into the running hash.
 
     Public because it is the *shared* normalization: the hard wire-shape
@@ -202,17 +202,18 @@ def stale_server_process_hint(
         f"{on_disk} — the hallucinote-mcp package was edited or pulled after "
         f"the server started. Respawn the server with `/mcp` in Claude Code "
         f"(or restart Claude Code). Re-vendoring the Remote Script "
-        f"(`/ableton-mcp-install`) and restarting Live will NOT help a stale "
+        f"(`/ableton-mode-switch`) and restarting Live will NOT help a stale "
         f"*process* — that refreshes the Remote Script copy, not the running "
         f"server. (If a version mismatch persists after respawn, the Remote "
-        f"Script may also be behind — then run `/ableton-mcp-install` and "
+        f"Script may also be behind — then run `/ableton-mode-switch` and "
         f"restart Live.)"
     )
 
 
 # Re-export the tool registry constants for convenience.
-from . import schema as schema  # noqa: F401, E402  (import after __version__ to avoid cycle)
-
+from . import (  # noqa: E402  (import after __version__ to avoid cycle)
+    schema as schema,  # noqa: F401
+)
 
 __all__ = [
     "__version__",

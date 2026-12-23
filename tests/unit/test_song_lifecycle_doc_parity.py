@@ -120,7 +120,7 @@ def _markdown_files() -> list[Path]:
 
 def _resolve_refs(
     pattern: re.Pattern[str],
-    resolve: "Callable[[Path, str], Path]",
+    resolve: Callable[[Path, str], Path],
 ) -> list[str]:
     """Report every `<doc>.md#<anchor>` reference `pattern` finds that does not
     land on a real heading in a real file. `resolve` turns a reference's path

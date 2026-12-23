@@ -78,6 +78,12 @@ Reject unknown modes with a teaching error listing the valid choices.
    )
    ```
 
+   Then record its drum kits, so another song on this machine that loads the same kit can seed its pad mapping without its own `pad_info` run (see `/song-snapshot` → *Record the accepted kits*; a non-zero exit never undoes the snapshot write):
+
+   ```bash
+   "$PY" -m hallucinote.cli kits record songs/<slug>/captured_session.json --song <slug>
+   ```
+
    Do NOT delegate to `/song-snapshot` — that skill refreshes existing snapshots from probes and can't see `resolved_path` (Live doesn't track per-device browser origin after load). Only the just-loaded flow has these values in hand.
 
    `compile_snapshot` stamps `captured_at` (authoring time) automatically, so this hand-authored snapshot participates in the pull-durability guard from birth (BAK-7D2V) — a later mix `/ableton-pull` correctly registers as newer.

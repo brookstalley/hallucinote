@@ -17,7 +17,6 @@ from ._core import (
     json,
 )
 
-
 # Live's Clip.warp_mode enum ints (LOM value domain, stored directly so the
 # column never drifts from Live). 'rex' is Live's legacy REX-file mode —
 # readable on old clips, not a sensible authoring target.

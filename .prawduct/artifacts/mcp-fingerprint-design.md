@@ -31,8 +31,8 @@ The handshake compares the **full version string** (base+fingerprint) on both th
 install pre-vendor guard (`cli/install.py:89`, `--require-server-version`) and
 preflight's `matches_mcp_server` (`cli/preflight.py:55`). So **any byte change to
 any file in those paths flips the version**, and a flipped version makes
-`matches_mcp_server` go false → the user is prompted to re-run
-`/ableton-mcp-install` and re-vendor the Remote Script.
+`matches_mcp_server` go false → the user is prompted to run
+`/ableton-mode-switch`, which re-vendors the Remote Script from the running server.
 
 **The over-trigger:** `handlers/` is in the fingerprint and contains handler
 modules that **never execute in Live**. `handlers/analysis.py` is declared

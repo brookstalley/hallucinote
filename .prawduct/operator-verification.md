@@ -33,6 +33,158 @@ pending entries when `operator_verification_required: true`.
 
 ---
 
+## #292 A — declared pan is paired with the measured stereo image (2026-09-23) — PENDING
+
+Issue **#292** (Chunk A). The analysis collector recognises pan controls by name
+(`Balance` on Utility, `Pan` on Simpler/Sampler, `Panorama` on Operator) and drops a
+control sitting at its identity (centre) value by its DISPLAY string (`C`, `0`, `0.0`).
+The names came from Live 12.4.5's bundled Push 2 bank definitions and the centre display
+was inferred from DB rows showing `16L` / `2R`, not from a probe. **Visual change: no.**
+**Fingerprint flip: NO** (`server_side/` is outside the handshake).
+
+- [ ] **The names and the centre display.** On a set with a Utility, a Simpler and an
+  Operator: `ableton_device get_parameters` on each, with its pan at centre and then
+  panned. Pass = the pan parameter is named `Balance` / `Pan` / `Panorama`, and at centre
+  its `value_display` is one of `C`, `0`, `0.0`. A different centre string means every
+  untouched Utility would be reported as a pan declaration: add it to `_IDENTITY_DISPLAYS`.
+- [ ] **A real report.** Pan one track's Utility to 50R, render + analyze. Pass = one
+  `image_realizations` row, `axis: position`, whose measured `position` leans right.
+
+---
+
+## #259 — section tempo and meter are written to their session scenes (2026-09-23) — PENDING
+
+Issue **#259**. The scenes phase now sends `ableton_scene set_tempo` and `set_signature` to
+EVERY section scene on every push of a song with sections and session clips: the tempo in
+force at the section's start, or `bpm=-1` to clear when the song never changes tempo; the
+bar-1 meter when the meter never changes (our `set_signature` action has no clear value;
+whether Live's scene meter can be cleared is untested — see the probe box). **A refused write halts the
+scenes phase before clips run**, so the first box is a precondition for every push.
+Neither write has been seen in Live. **Visual change: no.** **Fingerprint flip: NO.**
+The actions already existed.
+
+- [ ] **Both writes are accepted, including the clear.** Push any song with sections and
+  session clips and NO tempo change. Pass = the push reports OK, clips land, and each
+  scene's tempo field in Live is blank (cleared by `-1`) with its meter at the bar-1
+  meter. If `-1` is refused, every such push now halts before clips: revert the clear
+  path before anything else.
+- [ ] **Probe the scene's enable flags first.** `ableton_probe get` on a scene for
+  `tempo_enabled` and `time_signature_enabled` (and whether each is settable). If Live
+  exposes them, clearing is a flag write, not `bpm=-1`, and the meter CAN be cleared —
+  which would retire the write-the-bar-1-meter-everywhere workaround (#574's neighbour).
+- [ ] **A section tempo change plays when launched.** A song whose chorus starts at a
+  different tempo. Launch the verse, then the chorus, then the verse again. Pass = Live's
+  tempo follows each launch, including back to the verse tempo (the reason every scene
+  gets a value, not only the changed one).
+- [ ] **A meter on every scene changes nothing audible** for a constant-meter song:
+  launch scenes out of order and confirm the metronome and loop lengths are unchanged.
+
+---
+
+## #478 — `--verify-perform` reads a performed arc back across its span (2026-09-23) — PENDING
+
+Issue **#478**. `push_cli execute --verify-perform` (opt-in) seeks the STOPPED transport to
+~3 beats per recorded perform arc and reads the parameter there, then compares the reading
+with the authored curve. The whole technique rests on one unprobed premise: **a seek on a
+stopped transport makes an automated parameter read its lane's value at that beat.** The
+unit suite fakes exactly that, so it proves the verdict logic and nothing about Live.
+**Visual change: no.** **Fingerprint flip: NO.** Push-side only, and the reads use
+existing actions.
+
+- [ ] **The premise holds.** In a set with one performed volume ramp (e.g. 0.4 → 0.8 over
+  a bar on a group track), stop the transport, seek to the ramp's midpoint, and read the
+  parameter. Pass = it reads ~0.6, not the static value or the last-played value. If it
+  does not, every `verified` verdict is meaningless: disable the flag and reopen #478.
+- [ ] **A real run.** `execute --verify-perform` on that set. Pass = the arc reads
+  `verified`, the cost line is printed before the first seek, and the playhead ends where
+  it started. (Do not try to produce `diverged` by hand-editing the lane and re-running:
+  a verified arc is fingerprinted, so the next push skips it — deliberately, to protect a
+  hand edit — and nothing is read. `diverged` is covered by the unit suite; the Live
+  question is only whether the read sees the lane, which the premise box answers.)
+- [ ] **The latch case.** Touch any automated control so Live shows "Back to Arrangement",
+  then run it again. Pass = every arc reads `unverifiable`, no seek is issued, and nothing
+  un-latches.
+
+---
+
+## #487 — the ruff I001/UP sweep flips the Remote Script fingerprint (2026-09-23) — PENDING
+
+Issue **#487**. One mechanical `ruff check --fix` commit touched files under
+`_FINGERPRINT_PATHS` (import order, unquoted annotations, a few f-strings), so
+the vendored Remote Script is stale by construction. The sweep also applied `UP`
+rewrites Live-side (`socket.timeout` → `TimeoutError`, `typing.Callable` →
+`collections.abc.Callable`), which are safe on Live 12's embedded Python 3.11;
+a real load is the only thing that proves it. **Visual change: no.**
+
+**Fingerprint flip: YES — re-vendor REQUIRED** before any Live work on this
+branch. Batch it with #479's Live boxes below: one install + Live restart covers
+both.
+
+- [ ] **Re-vendor and handshake.** `/mcp` reconnect, then `/ableton-mode-switch`,
+  fully quit and reopen Live 12, then any MCP call: the version handshake reports `matched`, and
+  preflight's advisory vendored fingerprint matches the source tree.
+- [ ] **The Control Surface loads and serves.** The Live status bar shows
+  "Hallucinote MCP listening on port …", and one `ableton_session` read and one
+  push complete — the sweep reordered imports in `remote_script/` and the
+  handlers, which only a real load exercises.
+- [ ] **Record the interpreter.** Note the Live build and Live's embedded
+  `sys.version` (e.g. via `ableton_probe`). The repo says "Live 12 embeds Python
+  3.11" in several places (`pyproject.toml`, the MCP README, the Remote Script
+  docstring), and until this box is ticked no Live build has been recorded
+  behind that claim.
+
+---
+
+## #479 — a ramp reaches Live as a ramp (2026-09-22) — PENDING
+
+Issue **#479**. The session-clip push now sends a `linear` / `fast` / `slow`
+envelope as a 1/16-beat staircase sampled from the authored curve
+(`src/hallucinote/sync/envelope_curve.py`), where it used to send one flat step at
+the first value. The unit suite drives the MCP handler's own step writer and
+sampler against a fake envelope, so it proves the round trip's logic and nothing
+about how densely Live keeps steps. Needs Live 12.4.x and any song with a
+session-clip-covered `mixer_volume` or `device_parameter` ride.
+**Visual change: no.**
+
+**Fingerprint flip: NO, and no re-vendor is needed.** Only the push planner (which
+runs in the push CLI, not in Live) and the pull comparator changed; the wire shape
+and every handler are untouched. The staircase arrives over the existing
+`write_envelope` call as ordinary `hold` breakpoints.
+
+- [ ] **The ramp is a ramp in Live.** Author a two-breakpoint `linear` ride over one
+  bar (e.g. volume 0.4 → 0.8), push, open the clip's envelope in Live. Pass = a
+  visible staircase climbing across the bar, not one flat segment followed by a
+  jump. Then `ableton_automation(action='read_envelope', …)` on the same target:
+  pass = one breakpoint per 1/16 beat across the ramp. **Fewer points than that means
+  Live coalesced the steps** — record the spacing Live actually kept, because
+  `STAIRCASE_STEP_BEATS` was chosen, not measured, and that spacing is what it
+  should become. Changing it is safe for songs already pushed: pull checks that
+  Live holds points ON the authored curve, not a particular spacing. Note too
+  whether the read's last point, at the clip's exact end, holds the ramp's end
+  value or reads unset. Pull ignores that one sample either way, and a unit
+  fake assumes it reads unset.
+- [ ] **The longest staircase writes inside Live's main-thread window.** Author a
+  ramp long enough to hit `MAX_STAIRCASE_STEPS` (1025 steps; e.g. a `linear` ride
+  across 64 bars in one clip), push, and time the `write_envelope` call. Pass = it
+  completes well inside the handler's 15 s main-thread window. The cap was sized
+  against wire payload size, not that window, so this is the first measurement
+  of the constraint that actually bounds it.
+- [ ] **A pull straight after the push changes nothing.** `/ableton-pull` with no
+  edit in Live. Pass = the envelope reports no-op and `build.py`'s two authored
+  breakpoints are still the DB's two `linear` rows, not seventeen `hold` ones.
+  Do it once more with the ramp authored MID-clip (e.g. beats 2 → 3 of an 8-beat
+  clip), where Live's read starts with an unset stretch before the ramp.
+- [ ] **Live really does discard an envelope flat at the static value.** This is the
+  premise the new push alert rests on, taken from the #471 report. Set a track's
+  volume to 0.7, write a two-point envelope at 0.7 by hand through
+  `ableton_automation(action='write_envelope', …)`, then read it back. **Do not
+  read `exists`**: it is false both when Live discarded the envelope and when Live
+  kept a flat one, because a flat envelope reads back as one breakpoint. Read
+  `breakpoints`. Pass = an EMPTY list (Live discarded it). A single breakpoint at
+  0.7 means Live KEPT it. Then the push's clear-instead-of-write is unneeded and
+  should revert to writing the flat envelope. That is not harmful, since a flat
+  envelope at the static value sounds the same either way.
+
 ## RENDERGUARD-0910 — the solo refusal fires against a real Live mixer (2026-09-10) — PENDING
 
 Issue **#548**. The refusal reads `solo` and `mute` off Live's own track objects, across
@@ -665,7 +817,7 @@ at a moving playhead, could never place its cue, and degraded to `playhead_only`
 every time — inert, while reporting itself accurately. First live pass: 21 values
 written, `automation_state: 0`, read-back flat at 0.9000 across every beat. A stop
 is not the escape hatch either: a stop DISARMS record_mode. Reordered to
-locate-then-arm; see `.claude/rules/learnings/core.md`.
+locate-then-arm; see `.claude/rules/learnings/live-api.md`.
 
 After the reorder, same set, steps 1-5 and 8 of the checks below:
 

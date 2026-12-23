@@ -10,6 +10,14 @@ the module docstrings for the ruler-not-stamp discipline.
 """
 from __future__ import annotations
 
+from hallucinote.theory.lint import (
+    HarmonyFinding,
+    HarmonyReport,
+    LayerHarmony,
+    SectionHarmony,
+    SectionLint,
+    lint_harmony,
+)
 from hallucinote.theory.model import (
     MODES,
     QUALITIES,
@@ -20,14 +28,6 @@ from hallucinote.theory.model import (
     mode,
     pc_name,
     pitch_class,
-)
-from hallucinote.theory.lint import (
-    HarmonyFinding,
-    HarmonyReport,
-    LayerHarmony,
-    SectionHarmony,
-    SectionLint,
-    lint_harmony,
 )
 
 __all__ = [

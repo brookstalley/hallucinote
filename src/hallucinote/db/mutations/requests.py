@@ -4,18 +4,18 @@ from __future__ import annotations
 import contextlib
 import sqlite3
 import time
-from typing import Any, Iterator
+from collections.abc import Iterator
+from typing import Any
 
 from ._core import (
-    E,
     REQUEST_KINDS,
     REQUEST_OUTCOMES,
+    E,
     _atomic,
     _emit,
     _uuid,
     json,
 )
-
 
 # ---------------------------------------------------------------------------
 # Provenance metadata capture (Arc 2 / B4)

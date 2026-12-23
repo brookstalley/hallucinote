@@ -20,7 +20,6 @@ from __future__ import annotations
 from ..handlers import probe as probe_handlers
 from ..schema import Action, ParamSpec, register
 
-
 register(
     Action(
         tool="ableton_probe",

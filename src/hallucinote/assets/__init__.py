@@ -29,11 +29,10 @@ on their own by the tools that need one of them.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Sequence
 
-from hallucinote.assets.derived import BACKEND, reference_of
-from hallucinote.assets.derived import derive as _derive_chain
+from hallucinote.assets.derived import BACKEND, derive as _derive_chain, reference_of
 from hallucinote.assets.store import ASSETS_DIRNAME, SOURCES_DIRNAME, source, sources
 from hallucinote.assets.transforms import (
     STRETCH_AB_COMMAND,
@@ -53,6 +52,7 @@ from hallucinote.spectral.schedule import (
     schedule_from_spans,
 )
 from hallucinote.spectral.types import MaskParams, ReferenceSchedule
+
 
 def song_dir_of(source: Source) -> Path:
     """The song directory a store-issued ``Source`` belongs to.

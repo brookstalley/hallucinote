@@ -78,13 +78,15 @@ import re
 import sqlite3
 import warnings
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field as _dc_field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 from hallucinote.analyzer_identity import is_analyzer_device
 from hallucinote.db import mutations as M, queries as Q
+
 # The two track-row operations replay needs that the package's flat namespace
 # does not re-export yet — imported from the submodule the way `db.mutations`
 # submodules import each other.
@@ -92,8 +94,7 @@ from hallucinote.db.mutations.tracks import (
     describe_track_deletion,
     reindex_tracks,
 )
-from hallucinote.paths import audio_file_ref
-from hallucinote.return_naming import normalize_live_return_name
+
 # One definition of what Live's default scaffold IS, read by both sides that
 # have to recognize it — capture (exclude it from the snapshot) and the push
 # cleanup planner (offer to delete it) — so the two can never disagree.
@@ -101,6 +102,8 @@ from hallucinote.default_scaffold import (
     CANONICAL_DEFAULT_SCAFFOLD_RETURN_DEVICES,
     CANONICAL_DEFAULT_SCAFFOLD_TRACK_NAMES,
 )
+from hallucinote.paths import audio_file_ref
+from hallucinote.return_naming import normalize_live_return_name
 
 # SNP-8R4K chunk 2 — snapshot schema version stamped on every compiled snapshot
 # (`compile_snapshot`) and asserted by the at-rest cleanup (`migrate_snapshot`).
@@ -203,27 +206,6 @@ def utc_now_eventlike() -> str:
     return now.strftime("%Y-%m-%dT%H:%M:%S.") + f"{now.microsecond // 1000:03d}Z"
 
 
-def _pulled_rows_newer_than(
-    conn: sqlite3.Connection, *, song_id: str, cutoff_ts: str | None,
-) -> list[sqlite3.Row]:
-    """Events from `kind='pull'` requests on this song whose kind replay
-    re-asserts, optionally restricted to those newer than ``cutoff_ts``.
-    Dry-run pulls roll back their request + events, so they leave no rows."""
-    placeholders = ", ".join("?" for _ in _REPLAY_ASSERTED_EVENT_KINDS)
-    sql = (
-        "SELECT e.seq, e.ts, e.kind FROM events e "
-        "JOIN requests r ON r.id = e.request_id "
-        "WHERE r.kind = 'pull' AND e.song_id = ? "
-        f"AND e.kind IN ({placeholders})"
-    )
-    params: list[Any] = [song_id, *_REPLAY_ASSERTED_EVENT_KINDS]
-    if cutoff_ts is not None:
-        sql += " AND e.ts > ?"
-        params.append(cutoff_ts)
-    sql += " ORDER BY e.ts"
-    return conn.execute(sql, params).fetchall()
-
-
 def count_request_replay_asserted_events(
     conn: sqlite3.Connection, *, request_id: str,
 ) -> int:
@@ -242,15 +224,9 @@ def count_request_replay_asserted_events(
     :func:`_guard_stale_snapshot`'s matrix). Scoping by ``request_id`` (not
     ``song_id``) restricts the count to the just-applied pull, so it reflects
     what THIS pull staged, not history."""
-    placeholders = ", ".join("?" for _ in _REPLAY_ASSERTED_EVENT_KINDS)
-    sql = (
-        "SELECT COUNT(*) FROM events "
-        f"WHERE request_id = ? AND kind IN ({placeholders})"
+    return Q.count_events_for_request(
+        conn, request_id=request_id, kinds=_REPLAY_ASSERTED_EVENT_KINDS,
     )
-    row = conn.execute(
-        sql, [request_id, *_REPLAY_ASSERTED_EVENT_KINDS],
-    ).fetchone()
-    return int(row[0])
 
 
 def _guard_stale_snapshot(
@@ -275,7 +251,13 @@ def _guard_stale_snapshot(
     captured_at = (
         snapshot.get("captured_at") if has_usable_captured_at(snapshot) else None
     )
-    rows = _pulled_rows_newer_than(conn, song_id=song_id, cutoff_ts=captured_at)
+    # Dry-run pulls roll back their request + events, so they leave no rows.
+    rows = Q.get_pull_events(
+        conn,
+        song_id=song_id,
+        kinds=_REPLAY_ASSERTED_EVENT_KINDS,
+        newer_than=captured_at,
+    )
     if not rows:
         return
 
@@ -2353,6 +2335,12 @@ def assemble_snapshot_via_probes(
     inventory and the whole set's send map, neither of which
     ``compile_snapshot`` ever sees, so a caller assembling from probe results
     it gathered by hand keeps whatever it probed.
+
+    Pure: nothing is written, the kit library included. A capture is only a
+    candidate until the caller accepts it, so the captured Drum Racks reach the
+    library where the snapshot is accepted
+    (:func:`hallucinote.kit_library.record_snapshot`, run by
+    ``hallucinote kits record``), never here.
     """
     info = probe("ableton_session", "info")
     # #536: every device whose sidechain is armed on a surface Live exposes no

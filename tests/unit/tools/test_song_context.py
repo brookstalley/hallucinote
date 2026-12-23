@@ -13,9 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from hallucinote.db import init_db, mutations as M
+from hallucinote.db import init_db, mutations as M, queries as Q
 from hallucinote.markdown_refs import reindex_corpus
-
 from hallucinote.tools.song_context import (
     _has_negation,
     _related_by_tags,
@@ -234,3 +233,86 @@ def test_related_by_tags_excludes_seed_rows(repo_with_corpus):
     related_paths = [r["path"] for r in related]
     assert any(p.endswith("/b.md") for p in related_paths)
     assert not any(p.endswith("/a.md") for p in related_paths)
+
+
+# ---------------------------------------------------------------------------
+# --track resolves within the song whose DB was opened
+# ---------------------------------------------------------------------------
+
+
+def _two_songs_sharing_a_track_name(root: Path) -> Path:
+    """A DB at songs/alpha/alpha.db holding two songs that both have a track
+    named 'Bass'. 'beta' is created first, so an unscoped name lookup — which
+    returns the first row it scans — lands on beta's track, not alpha's."""
+    db_path = root / "songs" / "alpha" / "alpha.db"
+    db_path.parent.mkdir(parents=True)
+    conn = init_db(db_path)
+    beta = M.create_song(conn, name="beta")
+    M.create_track(conn, song_id=beta, track_index=0, name="Bass")
+    M.create_track(conn, song_id=beta, track_index=1, name="Pads")
+    alpha = M.create_song(conn, name="alpha")
+    M.create_track(conn, song_id=alpha, track_index=0, name="Bass")
+    conn.commit()
+    conn.close()
+    _write(
+        root / "songs/alpha/annotations/bass.md",
+        _doc("annotation", "track", body="alpha's bass sits under the kick",
+             track="Bass"),
+    )
+    return db_path
+
+
+def _run(argv: list[str]) -> tuple[int, str]:
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        rc = song_context_main(argv)
+    return rc, buf.getvalue()
+
+
+def test_track_name_resolves_within_the_opened_song(tmp_path: Path):
+    db_path = _two_songs_sharing_a_track_name(tmp_path)
+
+    rc, out = _run(["--db", str(db_path), "--track", "Bass"])
+
+    assert rc == 0
+    assert "# 1 match" in out
+    assert "songs/alpha/annotations/bass.md" in out
+
+
+def test_track_name_from_another_song_does_not_resolve(tmp_path: Path, capsys):
+    db_path = _two_songs_sharing_a_track_name(tmp_path)
+
+    rc, _ = _run(["--db", str(db_path), "--track", "Pads"])
+
+    assert rc == 1
+    assert "track not found: 'Pads'" in capsys.readouterr().err
+
+
+def test_track_name_resolves_in_a_single_song_db_outside_the_songs_layout(
+    repo_with_corpus,
+):
+    conn, db_path, _root = repo_with_corpus
+    song = Q.get_song_by_name(conn, "tunesong")
+    track = M.create_track(conn, song_id=song["id"], track_index=0, name="Lead")
+    conn.commit()
+
+    rc, _ = _run(["--db", str(db_path), "--track", "Lead"])
+
+    assert rc == 0, f"a one-song DB resolves its track by name ({track})"
+
+
+def test_track_name_refuses_when_the_db_does_not_say_which_song(
+    tmp_path: Path, capsys,
+):
+    db_path = tmp_path / "shared.db"
+    conn = init_db(db_path)
+    for name in ("one", "two"):
+        sid = M.create_song(conn, name=name)
+        M.create_track(conn, song_id=sid, track_index=0, name="Bass")
+    conn.commit()
+    conn.close()
+
+    rc, _ = _run(["--db", str(db_path), "--track", "Bass"])
+
+    assert rc == 1
+    assert "pass --track-id instead" in capsys.readouterr().err

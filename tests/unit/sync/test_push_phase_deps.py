@@ -15,9 +15,9 @@ import pytest
 
 from hallucinote.db import init_db, mutations as M
 from hallucinote.sync.push.plan import (
-    PhaseOrderError,
     _PHASE_DEPS,
     _PHASE_NAMES,
+    PhaseOrderError,
     plan_push_song,
     validate_phase_order,
 )

@@ -39,8 +39,9 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 
 from hallucinote.db import queries as Q
 from hallucinote.tuning_probe import is_no_tuning_loaded

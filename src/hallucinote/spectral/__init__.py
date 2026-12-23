@@ -19,7 +19,13 @@ from __future__ import annotations
 # and are imported by module path, never from here — importing this package
 # must stay free of DB and sync code (tests/unit/test_sample_packages_isolation.py).
 from .ops import Mask, apply, build_mask
-from .resolution import PrecisionClaim, bin_hz_over, choose_resolution, claim_precision, split_bands
+from .resolution import (
+    PrecisionClaim,
+    bin_hz_over,
+    choose_resolution,
+    claim_precision,
+    split_bands,
+)
 from .schedule import (
     constant_schedule,
     node_ref_from_addr,

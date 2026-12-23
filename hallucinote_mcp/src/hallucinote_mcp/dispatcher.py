@@ -26,12 +26,12 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, Callable, Protocol
+from collections.abc import Callable
+from typing import Any, Protocol
 
 from . import schema
 from .provenance import auto_request
 from .wire import WORK_ESCALATED_CODE, Request, Response, error, ok
-
 
 logger = logging.getLogger("hallucinote_mcp.dispatcher")
 

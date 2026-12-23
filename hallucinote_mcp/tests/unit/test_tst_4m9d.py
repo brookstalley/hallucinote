@@ -12,13 +12,13 @@ from __future__ import annotations
 
 import pytest
 
-from hallucinote_mcp import schema
-from hallucinote_mcp.server import create_server
-
 # pytest's default (prepend) import mode puts the test dir on sys.path, so the
 # sibling module is importable by its bare name. Centralizing the helper there
 # keeps it next to the three routing tests that consume it.
 from test_server import get_registered_tool
+
+from hallucinote_mcp import schema
+from hallucinote_mcp.server import create_server
 
 
 def test_get_registered_tool_returns_a_runnable_tool():

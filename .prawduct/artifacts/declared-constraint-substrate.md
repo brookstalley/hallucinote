@@ -1,6 +1,7 @@
 # Declared-Constraint Substrate — the framework verifies a rule it never knows
 
-**Status:** designed (2026-06-03). Not yet built — this is the spec.
+**Status:** Register A built 2026-09-23 (#239, `src/hallucinote/constraint/`). See *As built*
+below for where the code departs from the shapes sketched here. Register B remains unbuilt.
 **Backlog:** CON-7K3D. **Related:** LNT-1V9K (gate-verdict policy — this is its next
 layer), MEL-1A7K (`MelodicProfile` — the fixed-schema precedent this generalizes
 under), ARR-1H9C (harmony lint), GEN-1S4K (generator-altitude — sibling ruler-not-stamp).
@@ -278,6 +279,25 @@ fuzzy aesthetic rule, so that layer isn't extractable from a shim and must be bu
 (b) the variation series is written in **rapid succession** (3–4 back-to-back) — which
 compresses the timeline (build after song 2, not song 5) but never reverses the order,
 since you still want two *differing* uses before freezing the interface.
+
+## As built (#239, 2026-09-23)
+
+The code in `src/hallucinote/constraint/lens.py` is the authority. Where it departs from
+the sketches above:
+
+- **`ConstraintCtx` carries `bars: BarGrid`, not `beats_per_bar`** (the #566 point under
+  *Open questions*). `ConstraintCtx.uniform(...)` builds the single-meter case, and
+  `bar_of` / `beat_in_bar` / `is_strong_beat` / `beats_per_bar_of` place each note in its
+  own bar. `mode` is `str | None`, and there is no `progression` field yet.
+- **Shape is enforced at construction.** Every note on a `SectionConstraint` must carry a
+  non-empty `track`. A predicate must return one `ConstraintFinding` or `None`, and
+  anything else raises `TypeError`. Severities are `info` / `warning` only, and
+  `report.violations` is the warnings.
+- **The arrangement adapter is `Arrangement.section_constraint_inputs()`**, which reads
+  the meter map. The song-local shim's DB-reading adapter does not carry over, so the
+  promotion is not zero-rewrite: `missing`'s test context and integration test change
+  shape (songs repo, `compose/missing`).
+- **Purity is tested.** The package imports only the stdlib and `hallucinote.meter`.
 
 ## Open questions / risks
 

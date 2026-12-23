@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Iterable
 from typing import Any
 
 
@@ -34,6 +35,19 @@ def get_song_tuning(conn: sqlite3.Connection, song_id: str) -> sqlite3.Row | Non
     ).fetchone()
 
 
+def list_songs(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Every song in the DB, by name. A song DB holds one song by convention;
+    a caller that relies on that counts these rows and refuses otherwise."""
+    return conn.execute("SELECT * FROM songs ORDER BY name").fetchall()
+
+
+def get_earliest_song(conn: sqlite3.Connection) -> sqlite3.Row | None:
+    """The first-created song, or None for an empty DB."""
+    return conn.execute(
+        "SELECT * FROM songs ORDER BY created_at LIMIT 1"
+    ).fetchone()
+
+
 def get_tracks_for_song(conn: sqlite3.Connection, song_id: str) -> list[sqlite3.Row]:
     return conn.execute(
         "SELECT * FROM tracks WHERE song_id = ? ORDER BY track_index",
@@ -52,6 +66,20 @@ def tracks_by_name(conn: sqlite3.Connection, song_id: str) -> dict[str, str]:
     name->id lookup over ``get_tracks_for_song``, no musical decision (a ruler;
     see ``generator-altitude-policy.md``)."""
     return {row["name"]: row["id"] for row in get_tracks_for_song(conn, song_id)}
+
+
+def get_track_by_name(
+    conn: sqlite3.Connection,
+    *,
+    song_id: str,
+    name: str,
+) -> sqlite3.Row | None:
+    """One track of ``song_id`` by name. Scoped to the song because nothing
+    stops two songs in one DB carrying the same track name."""
+    return conn.execute(
+        "SELECT * FROM tracks WHERE song_id = ? AND name = ?",
+        (song_id, name),
+    ).fetchone()
 
 
 def returns_by_name(conn: sqlite3.Connection, song_id: str) -> dict[str, str]:
@@ -80,6 +108,34 @@ def get_clips_for_song(conn: sqlite3.Connection, song_id: str) -> list[sqlite3.R
            WHERE t.song_id = ?
            ORDER BY c.name, c.id""",
         (song_id,),
+    ).fetchall()
+
+
+def get_clip_audio_refs_for_song(
+    conn: sqlite3.Connection, song_id: str,
+) -> list[sqlite3.Row]:
+    """One row per clip of ``song_id`` that names an audio file: ``slot``,
+    ``clip_name``, ``audio_file``, ``track_name``, in track then slot order.
+    A blank ``audio_file`` counts as naming none."""
+    return conn.execute(
+        """SELECT c.slot AS slot, c.name AS clip_name,
+                  c.audio_file AS audio_file, t.name AS track_name
+             FROM clips c
+             JOIN tracks t ON t.id = c.track_id
+            WHERE t.song_id = ?
+              AND c.audio_file IS NOT NULL AND TRIM(c.audio_file) != ''
+            ORDER BY t.track_index, c.slot""",
+        (song_id,),
+    ).fetchall()
+
+
+def get_referenced_audio_files(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Every distinct ``audio_file`` a clip or a device names, DB-wide, as
+    one-column rows. Paths are returned as stored — relative ones are
+    anchored to the song directory by the caller."""
+    return conn.execute(
+        "SELECT audio_file FROM clips WHERE audio_file IS NOT NULL "
+        "UNION SELECT audio_file FROM devices WHERE audio_file IS NOT NULL"
     ).fetchall()
 
 
@@ -291,6 +347,63 @@ def get_latest_seq_for_song(
         (song_id,),
     ).fetchone()
     return int(row["latest"]) if row["latest"] is not None else None
+
+
+def count_events(
+    conn: sqlite3.Connection,
+    *,
+    exclude_kinds: Iterable[str],
+) -> int:
+    """How many events the DB holds, DB-wide, leaving out ``exclude_kinds``."""
+    kinds = list(exclude_kinds)
+    placeholders = ", ".join("?" for _ in kinds)
+    row = conn.execute(
+        f"SELECT COUNT(*) FROM events WHERE kind NOT IN ({placeholders})", kinds,
+    ).fetchone()
+    return int(row[0])
+
+
+def count_events_for_request(
+    conn: sqlite3.Connection,
+    *,
+    request_id: str,
+    kinds: Iterable[str],
+) -> int:
+    """How many of one request's events have a kind in ``kinds``."""
+    kinds = list(kinds)
+    placeholders = ", ".join("?" for _ in kinds)
+    row = conn.execute(
+        "SELECT COUNT(*) FROM events "
+        f"WHERE request_id = ? AND kind IN ({placeholders})",
+        [request_id, *kinds],
+    ).fetchone()
+    return int(row[0])
+
+
+def get_pull_events(
+    conn: sqlite3.Connection,
+    *,
+    song_id: str,
+    kinds: Iterable[str],
+    newer_than: str | None = None,
+) -> list[sqlite3.Row]:
+    """``seq``, ``ts``, ``kind`` of this song's events that came from
+    ``kind='pull'`` requests and have a kind in ``kinds``, oldest first.
+    ``newer_than`` (an ``events.ts`` string) keeps only strictly later rows."""
+    kinds = list(kinds)
+    placeholders = ", ".join("?" for _ in kinds)
+    sql = (
+        "SELECT e.seq, e.ts, e.kind FROM events e "
+        "JOIN requests r ON r.id = e.request_id "
+        "WHERE r.kind = 'pull' AND e.song_id = ? "
+        f"AND e.kind IN ({placeholders})"
+    )
+    params: list[Any] = [song_id, *kinds]
+    if newer_than is not None:
+        sql += " AND e.ts > ?"
+        params.append(newer_than)
+    sql += " ORDER BY e.ts"
+    return conn.execute(sql, params).fetchall()
 
 
 # ---------------------------------------------------------------------------
@@ -720,6 +833,38 @@ def get_device(conn: sqlite3.Connection, device_id: str) -> sqlite3.Row | None:
     ).fetchone()
 
 
+def get_devices_for_song(
+    conn: sqlite3.Connection, song_id: str,
+) -> list[sqlite3.Row]:
+    """Every device row in the song: tracks, returns, the master, and every
+    chain nested inside a rack, to any depth."""
+    return conn.execute(
+        """
+        WITH RECURSIVE song_chains(id) AS (
+            SELECT dc.id FROM device_chains dc
+             WHERE dc.parent_track_id IN (SELECT id FROM tracks WHERE song_id = :song)
+                OR dc.parent_return_id IN (SELECT id FROM returns WHERE song_id = :song)
+            UNION ALL
+            SELECT dc.id FROM device_chains dc
+              JOIN devices d ON d.id = dc.parent_rack_device_id
+              JOIN song_chains sc ON sc.id = d.chain_id
+        )
+        SELECT d.* FROM devices d JOIN song_chains sc ON sc.id = d.chain_id
+        """,
+        {"song": song_id},
+    ).fetchall()
+
+
+def get_device_content_refs(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """``preset_query`` and ``browser_path_json`` of every device, DB-wide,
+    that carries either one. Not song-scoped: it serves callers that have
+    already enforced one song per DB."""
+    return conn.execute(
+        "SELECT preset_query, browser_path_json FROM devices "
+        "WHERE preset_query IS NOT NULL OR browser_path_json IS NOT NULL"
+    ).fetchall()
+
+
 def get_device_parameters(
     conn: sqlite3.Connection,
     device_id: str,
@@ -904,6 +1049,44 @@ def get_breakpoints(
     ).fetchall()
 
 
+def get_envelope_target_static_value(
+    conn: sqlite3.Connection, envelope: sqlite3.Row,
+) -> float | None:
+    """The DB's static value for the parameter an envelope rides, in the same
+    units the envelope's breakpoints carry — or None when the DB records none.
+
+    ``mixer_volume`` / ``mixer_pan`` read the track's ``volume`` / ``pan``;
+    ``send_level`` the send's ``level``; ``device_parameter`` the parameter's
+    ``value_raw`` (Live envelopes carry a parameter's raw value, not its
+    normalized one). Every other kind, a NULL column, and a missing row are
+    None: the static value is unknown, not zero.
+    """
+    kind = envelope["target_kind"]
+    if kind in ("mixer_volume", "mixer_pan"):
+        column = "volume" if kind == "mixer_volume" else "pan"
+        row = conn.execute(
+            f"SELECT {column} AS v FROM tracks WHERE id = ?",
+            (envelope["target_track_id"],),
+        ).fetchone()
+    elif kind == "send_level":
+        row = conn.execute(
+            """SELECT level AS v FROM sends
+               WHERE from_track_id = ? AND to_return_id = ?""",
+            (envelope["target_track_id"], envelope["target_send_return_id"]),
+        ).fetchone()
+    elif kind == "device_parameter":
+        row = conn.execute(
+            """SELECT value_raw AS v FROM device_parameters
+               WHERE device_id = ? AND name = ?""",
+            (envelope["target_device_id"], envelope["parameter_path"]),
+        ).fetchone()
+    else:
+        return None
+    if row is None or row["v"] is None:
+        return None
+    return float(row["v"])
+
+
 def get_performed_automation(
     conn: sqlite3.Connection, envelope_id: str, session_id: str,
 ) -> sqlite3.Row | None:
@@ -978,6 +1161,15 @@ def get_markdown_ref(
     return conn.execute(
         "SELECT * FROM markdown_refs WHERE path = ?", (path,)
     ).fetchone()
+
+
+def get_markdown_ref_hashes(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """``path``, ``content_hash``, ``tombstoned_at`` for every indexed
+    markdown_refs row, tombstoned ones included — what a reindex diffs the
+    corpus on disk against."""
+    return conn.execute(
+        "SELECT path, content_hash, tombstoned_at FROM markdown_refs"
+    ).fetchall()
 
 
 def get_request(

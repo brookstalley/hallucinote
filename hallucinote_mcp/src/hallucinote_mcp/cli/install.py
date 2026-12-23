@@ -10,9 +10,7 @@ import argparse
 import json
 import pathlib
 
-from .. import compute_version_for
-from .. import install_ops as ops
-from .. import install_paths as P
+from .. import compute_version_for, install_ops as ops, install_paths as P
 
 
 def run_install_remote_script(args: list[str]) -> int:

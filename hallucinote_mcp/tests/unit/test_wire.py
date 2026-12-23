@@ -22,7 +22,6 @@ from hallucinote_mcp.wire import (
     send_message,
 )
 
-
 # ---------- Shape ----------
 
 
@@ -130,7 +129,8 @@ def test_check_version_compat_mismatch_names_both_versions():
     assert "0.2.0" in (resp.error or "")
     # The hint must cover both recovery branches — Remote Script stale
     # (re-install + full Live restart) and MCP server stale (pip + /mcp).
-    assert "ableton-mcp-install" in (resp.hint or "")
+    # #312: a mismatch routes to the mode-switch skill, not the first install.
+    assert "ableton-mode-switch" in (resp.hint or "")
     assert "/mcp" in (resp.hint or "")
 
 

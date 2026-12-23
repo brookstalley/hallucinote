@@ -32,7 +32,6 @@ from pathlib import Path
 from hallucinote import workspace
 from hallucinote.capture import utc_now_eventlike
 
-
 # ---------------------------------------------------------------------------
 # Validation
 # ---------------------------------------------------------------------------

@@ -22,7 +22,6 @@ from hallucinote.sync.push.device_param_diff import (
     partition_unchanged_device_params,
 )
 
-
 # ---------------------------------------------------------------------------
 # param_matches_live — value comparison per wire form
 # ---------------------------------------------------------------------------

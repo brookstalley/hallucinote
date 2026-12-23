@@ -22,7 +22,7 @@ universal threshold, so nothing here passes or fails a line.
 """
 from __future__ import annotations
 
-from typing import Sequence
+from collections.abc import Sequence
 
 # A "step" is a major 2nd or smaller (≤ 2 semitones); ≥ 3 semitones (a minor 3rd)
 # is a "leap"/"skip". Standard music-theory boundary; shared with ``harmony_fit``'s

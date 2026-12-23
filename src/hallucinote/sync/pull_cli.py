@@ -33,7 +33,11 @@ auto-selected and echoed on stderr.
   - `score-globals`     — global tempo + signature (bar-1 rows in each map),
                           plus master volume/pan as a free ride-along (one
                           `session(action='info')` probe carries both), so this
-                          domain CAN arm the replay guard
+                          domain CAN arm the replay guard. The same probe's
+                          arrangement loop region is REPORTED against the
+                          song's sections (`notes`, printed to stderr as "NOT
+                          stored") and never written: view state is not
+                          round-tripped
   - `cue-points`        — arrangement cue point positions (names gap-flagged)
   - `devices`           — top-level device chain on each linked track + return
                           (positional kind/display_name diff). Nested rack
@@ -125,6 +129,20 @@ def _warn_durability_if_mix_layer(conn, *, request_id: str, prog: str) -> None:
         "WARNS and reverts them. Either way, bake them into the durable "
         "snapshot with `/song-snapshot` (or `capture_cli execute` + copy the "
         ".refresh.json over captured_session.json) before the next build.\n"
+    )
+
+
+def _print_notes(out: pull.ApplyResult, *, prog: str) -> None:
+    """Print the apply's informational notes to stderr under a heading that
+    says they were NOT stored, so nobody reads a note as a change. The JSON
+    report on stdout carries them too (``notes``); stderr keeps that parseable.
+    """
+    if not out.notes:
+        return
+    lines = "".join(f"  - {n}\n" for n in out.notes)
+    sys.stderr.write(
+        f"{prog}: read from Live, NOT stored (informational — no DB change):\n"
+        f"{lines}"
     )
 
 
@@ -270,6 +288,7 @@ def _cmd_apply(args: argparse.Namespace) -> int:
     M.close_request(conn, request_id=request_id, outcome="ok", actor="sync")
     json.dump(out.to_dict(), sys.stdout, indent=2)
     sys.stdout.write("\n")
+    _print_notes(out, prog="pull_cli apply")
     _warn_durability_if_mix_layer(conn, request_id=request_id, prog="pull_cli apply")
     # PULL-DRIFT-DETECT: same fail-loud guard as `execute` — unreadable probes
     # mean drift could not be determined, so don't let exit 0 read as "in sync".
@@ -375,7 +394,7 @@ def _cmd_execute(args: argparse.Namespace) -> int:
     plan = planner(conn, song_id=song_id, session_id=args.session_id)
     results = _execute_plan_via_mcp(plan)
 
-    def _open_apply_close() -> tuple[str, "pull.ApplyResult"]:
+    def _open_apply_close() -> tuple[str, pull.ApplyResult]:
         request_id = M.create_request(
             conn,
             actor="sync",
@@ -419,7 +438,7 @@ def _cmd_execute(args: argparse.Namespace) -> int:
         # Open an outer transaction whose unconditional rollback covers the
         # request row, the apply mutations, and the close-request update.
         # The diff still surfaces via `applied` (computed before rollback).
-        holder: list[tuple[str, "pull.ApplyResult"]] = []
+        holder: list[tuple[str, pull.ApplyResult]] = []
         try:
             with transaction(conn):
                 holder.append(_open_apply_close())
@@ -440,6 +459,7 @@ def _cmd_execute(args: argparse.Namespace) -> int:
     }
     json.dump(out, sys.stdout, indent=2)
     sys.stdout.write("\n")
+    _print_notes(applied, prog=f"pull_cli execute domain={args.domain}")
     # A dry-run rolled the request + its events back, so nothing was staged —
     # the durability contract only applies to a real apply.
     if not args.dry_run:

@@ -18,7 +18,6 @@ from hallucinote_mcp.dispatcher import (
 from hallucinote_mcp.schema import Action, LiveOp, ParamSpec
 from hallucinote_mcp.wire import WORK_ESCALATED_CODE, Request
 
-
 # ---------- A tiny fake LiveContext for tests ----------
 
 

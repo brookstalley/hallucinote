@@ -10,7 +10,7 @@ shared in the library; only the musical decisions stay song-local.
 from __future__ import annotations
 
 import sqlite3
-from typing import Callable, Mapping
+from collections.abc import Callable, Mapping
 
 from hallucinote.db import init_db, mutations as M, queries as Q
 

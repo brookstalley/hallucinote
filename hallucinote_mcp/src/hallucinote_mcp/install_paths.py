@@ -27,7 +27,6 @@ import shutil
 import subprocess
 import sys
 
-
 # Files at the package root (anchored) that must NOT be copied. The anchor
 # is load-bearing: `server.py` exists both at the package root (FastMCP-
 # dependent — Live's embedded Python can't import it) and inside
@@ -48,7 +47,7 @@ REMOTE_SCRIPT_EXCLUDE_DIRS_ANY: tuple[str, ...] = (
                         # here, Live's browser indexes BOTH locations and
                         # shows the device twice, leading to "which one am
                         # I editing?" confusion (audio-analysis MVP Chunk 2
-                        # sub-chunk 2B hit this — see .claude/rules/learnings/core.md).
+                        # sub-chunk 2B hit this — see .claude/rules/learnings/m4l.md).
 )
 
 # File globs to exclude wherever they appear.
@@ -234,7 +233,17 @@ def project_root() -> pathlib.Path | None:
     Returns ``None`` when no ``uv.lock`` ancestor exists (e.g. a plain editable dev
     install), in which case the caller falls back to the ambient interpreter.
     """
-    root = package_root()
+    return project_root_for(package_root())
+
+
+def project_root_for(pkg_root: pathlib.Path | str) -> pathlib.Path | None:
+    """The uv project root of an arbitrary ``hallucinote_mcp`` package copy.
+
+    The same ``uv.lock`` ancestor walk :func:`project_root` does for THIS
+    process's package, applied to a path — so a CLI running in one copy can name
+    the checkout another copy (the running server's) belongs to.
+    """
+    root = pathlib.Path(pkg_root)
     for parent in (root, *root.parents):
         if (parent / "uv.lock").is_file():
             return parent
@@ -565,7 +574,12 @@ def live_is_running() -> bool | None:
 
     Best-effort: ``pgrep`` on macOS, ``tasklist`` on Windows. If the probe
     fails (binary missing, timeout, permission denied), returns ``None``
-    rather than guessing — the skill treats ``None`` as "ask the user".
+    rather than guessing. On macOS the install skill treats ``None`` like
+    ``True`` — warn and proceed — because vendoring under a running Live is
+    safe there and a full quit + reopen afterwards is required either way
+    (``docs/known-issues.md``). On Windows, where an open handle can block the
+    swap, ``True`` still refuses and ``None`` asks the user to confirm Live is
+    quit.
     """
     if sys.platform == "darwin":
         try:
@@ -600,6 +614,168 @@ def live_is_running() -> bool | None:
         # detection without leaning on the tasklist filter.
         return "Ableton Live" in out.stdout
     return None
+
+
+# --- Checkout identity (switch-status) ------------------------------------
+#
+# "Which copy is serving Live?" is answered by the running server itself
+# (``ableton://server/info``). These helpers turn that answer into something a
+# person can read — a checkout and a branch — without assuming a topology.
+
+def project_branch(project_root: pathlib.Path | str | None) -> str | None:
+    """The git branch checked out at ``project_root``, or ``None``.
+
+    ``None`` when there is no root, when the root is not itself a git checkout
+    (a ``.git`` directory, or the ``.git`` file a worktree carries), when HEAD
+    is detached, or when git fails. The ``.git`` check is load-bearing: without
+    it ``git -C`` walks upward and would report the branch of whatever
+    repository happens to enclose a plugin cache directory.
+    """
+    if project_root is None:
+        return None
+    root = pathlib.Path(project_root)
+    if not (root / ".git").exists():
+        return None
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--abbrev-ref", "HEAD"],
+            capture_output=True, text=True, timeout=5,
+        )
+    except (FileNotFoundError, subprocess.SubprocessError, OSError):
+        return None
+    if out.returncode != 0:
+        return None
+    branch = out.stdout.strip()
+    # A detached HEAD reports the literal "HEAD" — not a branch name.
+    if not branch or branch == "HEAD":
+        return None
+    return branch
+
+
+def claude_config_dirs() -> list[pathlib.Path]:
+    """Claude Code config directories that may hold installed plugins.
+
+    ``$CLAUDE_CONFIG_DIR`` when set, then ``~/.claude``. Path math only: nothing
+    here reads or writes them.
+    """
+    dirs: list[pathlib.Path] = []
+    env = os.environ.get("CLAUDE_CONFIG_DIR")
+    if env:
+        dirs.append(pathlib.Path(env).expanduser())
+    dirs.append(pathlib.Path.home() / ".claude")
+    return dirs
+
+
+def _config_plugin_dirs(
+    config_dirs: collections.abc.Iterable[pathlib.Path | str] | None,
+) -> list[pathlib.Path]:
+    """``<config>/plugins`` for each config dir, as written and as resolved.
+
+    Both spellings, because a config dir reached through a symlink resolves to a
+    different path than the one a plugin root was recorded under.
+    """
+    out: list[pathlib.Path] = []
+    for cfg in (claude_config_dirs() if config_dirs is None else config_dirs):
+        base = pathlib.Path(cfg) / "plugins"
+        for cand in (base, base.resolve()):
+            if cand not in out:
+                out.append(cand)
+    return out
+
+
+def _is_under(path: pathlib.Path, parent: pathlib.Path) -> bool:
+    try:
+        path.relative_to(parent)
+    except ValueError:
+        return False
+    return True
+
+
+def plugin_kind(
+    project_root: pathlib.Path | str | None,
+    *,
+    config_dirs: collections.abc.Iterable[pathlib.Path | str] | None = None,
+) -> str:
+    """How the running server's copy got there: ``"marketplace"``,
+    ``"plugin-dir"`` or ``"unknown"``.
+
+    Inferred from the path, which is why ``"unknown"`` exists. A root inside a
+    Claude config dir's ``plugins/`` tree is a marketplace install (checked
+    first: a marketplace clone can itself be a git checkout). A root that is a
+    git checkout anywhere else is a ``--plugin-dir`` source. Anything else —
+    no root, a plain directory — is reported as unknown rather than guessed.
+    """
+    if project_root is None:
+        return "unknown"
+    root = pathlib.Path(project_root)
+    candidates = {root, root.resolve()}
+    for plugins in _config_plugin_dirs(config_dirs):
+        if any(_is_under(r, plugins) for r in candidates):
+            return "marketplace"
+    if (root / ".git").exists():
+        return "plugin-dir"
+    return "unknown"
+
+
+def plugin_data_root(
+    python: pathlib.Path | str | None,
+    *,
+    config_dirs: collections.abc.Iterable[pathlib.Path | str] | None = None,
+) -> pathlib.Path | None:
+    """The plugin data dir (``<config>/plugins/data/<id>``) the server's
+    interpreter lives in, or ``None``.
+
+    The plugin launches its server from a venv under ``${CLAUDE_PLUGIN_DATA}``,
+    so the interpreter path names the data dir for either kind of install. The
+    interpreter itself is never resolved: a venv's ``python`` is a symlink to
+    the base interpreter, and following it would leave the data dir behind.
+    """
+    if python is None:
+        return None
+    exe = pathlib.Path(os.path.abspath(python))
+    candidates = [exe, exe.parent.resolve() / exe.name]
+    for plugins in _config_plugin_dirs(config_dirs):
+        data = plugins / "data"
+        for cand in candidates:
+            try:
+                rel = cand.relative_to(data)
+            except ValueError:
+                continue
+            if len(rel.parts) > 1:
+                return data / rel.parts[0]
+    return None
+
+
+def engine_module_origin(
+    python: pathlib.Path | str | None,
+    module: str = "hallucinote",
+) -> pathlib.Path | None:
+    """Where ``python`` would import ``module`` from, or ``None`` if unknown.
+
+    Asks the interpreter itself (``importlib.util.find_spec``, which locates the
+    module without executing it) in isolated mode, so neither this shell's
+    ``PYTHONPATH`` nor its working directory decides the answer. ``None`` when
+    the interpreter cannot be run or cannot find the module.
+    """
+    if python is None:
+        return None
+    probe = (
+        "import importlib.util, sys\n"
+        "spec = importlib.util.find_spec(sys.argv[1])\n"
+        "print(spec.origin if spec is not None and spec.origin else '')\n"
+    )
+    try:
+        out = subprocess.run(
+            [str(python), "-I", "-c", probe, module],
+            capture_output=True, text=True, timeout=30,
+        )
+    except (FileNotFoundError, PermissionError, subprocess.SubprocessError, OSError):
+        return None
+    if out.returncode != 0:
+        return None
+    lines = out.stdout.strip().splitlines()
+    origin = lines[-1].strip() if lines else ""
+    return pathlib.Path(origin) if origin else None
 
 
 # --- hallucinote-mcp command + MCP config detection -----------------------
@@ -832,7 +1008,9 @@ __all__ = [
     "analyzer_install_target",
     "analyzer_source_fingerprint",
     "candidate_user_libraries",
+    "claude_config_dirs",
     "default_user_library",
+    "engine_module_origin",
     "existing_mcp_config_files",
     "hallucinote_mcp_command",
     "installed_analyzer_amxd",
@@ -846,7 +1024,11 @@ __all__ = [
     "mcp_config_global_path",
     "mcp_config_local_path",
     "package_root",
+    "plugin_data_root",
+    "plugin_kind",
+    "project_branch",
     "project_root",
+    "project_root_for",
     "remote_script_install_dir",
     "remote_script_stub_text",
     "uv_runtime",

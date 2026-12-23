@@ -46,7 +46,6 @@ from hallucinote.sync.push.devices import (
     classify_load_target,
 )
 
-
 ANALYZER = {
     "device_index": 99,
     "name": "HallucinoteAnalyzer",

@@ -34,7 +34,6 @@ from . import client, schema
 from .dispatcher import dispatch
 from .wire import Request, Response
 
-
 # "Any JSON value", spelled out branch by branch — the annotation behind
 # ``ParamSpec(type="any")`` (today: ableton_probe set's ``value``).
 #
@@ -51,7 +50,10 @@ from .wire import Request, Response
 # space ``Any`` already admitted — this makes the declared schema honest, it
 # does not narrow what ``probe set`` accepts, and it leaves the handler-side
 # ``coerce_wire_value`` (which still sees raw strings verbatim) untouched.
-_JSON_VALUE = Union[bool, int, float, str, dict, list, None]
+# A runtime type object handed to the generated tool signatures, not an
+# annotation: `X | Y` would build a types.UnionType instead of a typing.Union,
+# which ruff rightly treats as a behaviour change rather than a style fix.
+_JSON_VALUE = Union[bool, int, float, str, dict, list, None]  # noqa: UP007
 
 
 # Param.type → Python type used for FastMCP's pydantic-derived JSONSchema.
@@ -77,7 +79,8 @@ def _annotated_param_type(spec: schema.ParamSpec) -> Any:
     validation is unchanged; this widens the discovery surface only.
     """
     py_type = _PARAM_TYPE_MAP.get(spec.type, Any)
-    optional_type = Optional[py_type]  # type: ignore[valid-type]  # dynamic by design
+    # Runtime construction for inspect.Parameter(annotation=...), not an annotation.
+    optional_type = Optional[py_type]  # type: ignore[valid-type]  # noqa: UP045  # dynamic by design
 
     field_kwargs: dict[str, Any] = {"default": None}
     if spec.description:
@@ -125,6 +128,10 @@ Resources (read via resources/read, no turn cost):
   ableton://reference/node-feature-matrix        feature × node-kind support (read before authoring)
   ableton://guides/{getting-started,conventions,error-recovery,gaps}
   ableton://server/info               running server version + package_root (install)
+
+Setup skills: /ableton-mcp-install (first install), /ableton-mode-switch
+(re-vendor Live to THIS server after switching checkouts, or on a version
+mismatch; hands the user the Live restart + /mcp reconnect).
 
 Multi-step workflows live as Claude Code skills (skills/) — not
 MCP prompts — so the agent can invoke them directly. For ANY song
@@ -191,7 +198,7 @@ def create_server(name: str = "hallucinote-mcp") -> FastMCP:
     _register_tool(mcp, "ableton_scene", "Session-view scenes: clip-slot rows + tempo + signature.")
     _register_tool(mcp, "ableton_browser", "Instruments, effects, plugins; search and fetch.")
     _register_tool(mcp, "ableton_render", "Audio capture pipeline. Auto-loads HallucinoteAnalyzer on every audio track + return AND the master (idempotent; DEV-6M2K re-enabled master device load on Live 12.4.2 — no hand-placement step). The start action backgrounds a render (the synchronous 'render' action was retired) — it plays the arrangement and writes per-surface WAVs + manifest.json to a captures dir; poll status to completion. Consumed by ableton_analysis.")
-    _register_tool(mcp, "ableton_analysis", "Audio analysis pipeline. Consumes a captures dir written by ableton_render: per-stem loudness (LUFS-I/S/M + true peak), master-bus overshoot detection + per-band per-stem contribution attribution, per-return reverb RT60 measured from each return's captured ring-out (dry-source-free), realized-vs-declared automation verification (device-parameter changes verified on timbre OR stereo image, dynamic sends), and per-surface stereo image (L/R correlation + mono-sum loss in dB) paired with any declared width control. Writes a MixReport JSON to songs/<slug>/analysis/.")
+    _register_tool(mcp, "ableton_analysis", "Audio analysis pipeline. Consumes a captures dir written by ableton_render: per-stem loudness (LUFS-I/S/M + true peak), master-bus overshoot detection + per-band per-stem contribution attribution, per-return reverb RT60 measured from each return's captured ring-out (dry-source-free), realized-vs-declared automation verification (device-parameter changes verified on timbre OR stereo image, dynamic sends), and per-surface stereo image (L/R correlation + mono-sum loss in dB) paired with any declared width or pan control. Writes a MixReport JSON to songs/<slug>/analysis/.")
     _register_tool(mcp, "ableton_probe", "LOM capability probing: describe (class/properties/methods with signature docstrings), get (one property), set (write one property — settability is itself a finding), call (invoke a method, 'then' chains onto returned objects; can mutate — probe in scratch sets). Constrained path grammar: 'song'/'application' roots + '.attr'/'[index]' steps only.")
 
     return mcp
@@ -289,7 +296,7 @@ def handle_tool_call(
 
 
 def _record_audio_capture_event(
-    request: Request, response: "client.Response",
+    request: Request, response: client.Response,
 ) -> None:
     """AUD-5M8H: append an ``AUDIO_CAPTURED`` audit event when a render lands.
 
@@ -401,7 +408,7 @@ def _record_audio_capture_event(
         )
 
 
-def _refine_version_mismatch(response: "client.Response") -> "client.Response":
+def _refine_version_mismatch(response: client.Response) -> client.Response:
     """Refine a Remote-Script version-mismatch refusal with the server side's
     own staleness diagnosis.
 
@@ -421,7 +428,7 @@ def _refine_version_mismatch(response: "client.Response") -> "client.Response":
     return dataclasses.replace(response, hint=hint)
 
 
-def _refuse_render_into_phantom_song_dir(request: Request) -> "Response | None":
+def _refuse_render_into_phantom_song_dir(request: Request) -> Response | None:
     """Refuse a default-destination render when the song dir doesn't exist.
 
     A render is gigabytes of WAVs. When the slug-derived default resolves to a
@@ -567,8 +574,8 @@ def _attach_render_db_seq(request: Request) -> Request:
     if not isinstance(song_slug, str) or not song_slug:
         return request  # let the handler emit its own teaching error
     try:
-        from hallucinote.db.connection import connect, resolve_db_path
         from hallucinote.db import queries as Q
+        from hallucinote.db.connection import connect, resolve_db_path
 
         db_path = resolve_db_path(song_slug)
         if not db_path.exists():
@@ -779,10 +786,11 @@ def _register_tool(mcp: FastMCP, tool_name: str, summary: str) -> None:
             "allow_version_mismatch",
             inspect.Parameter.KEYWORD_ONLY,
             default=None,
-            annotation=Optional[bool],
+            # Runtime values for the generated signature, not annotations (as above).
+            annotation=Optional[bool],  # noqa: UP045
         )
     )
-    annotations["allow_version_mismatch"] = Optional[bool]
+    annotations["allow_version_mismatch"] = Optional[bool]  # noqa: UP045
 
     async def wrapper(**kwargs: Any) -> dict[str, Any]:
         action = kwargs.pop("action")

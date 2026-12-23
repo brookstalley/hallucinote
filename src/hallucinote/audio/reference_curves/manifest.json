@@ -1,0 +1,7 @@
+{
+  "format_version": "1",
+  "status": "no curves generated yet",
+  "note": "Per-genre curves are built from a maintainer-supplied, licence-filtered local corpus by `python -m hallucinote.tools.build_reference_curves --corpus <dir> --metadata <tracks.csv>`; this directory ships none until that has been run. With no curves, every analysis records a `reference_curve` skip rather than a delta.",
+  "curves": {},
+  "under_populated": {}
+}

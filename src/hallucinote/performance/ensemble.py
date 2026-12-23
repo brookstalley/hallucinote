@@ -19,7 +19,7 @@ independence as error (feedback_microtiming_is_authorship). Pure stdlib.
 from __future__ import annotations
 
 import statistics
-from typing import Sequence
+from collections.abc import Sequence
 
 # Minimum grid positions two parts must BOTH hit before their ensemble
 # relationship is measurable — too few shared onsets = no ensemble to speak of.

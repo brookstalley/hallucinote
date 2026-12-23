@@ -15,7 +15,6 @@ from ._core import (
     _uuid,
 )
 
-
 # Which bar ruler a position was authored against (#496).
 #
 # `map` — the position was resolved through the song's `time_signature_map`,

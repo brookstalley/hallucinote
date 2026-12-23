@@ -23,7 +23,6 @@ from hallucinote.tools.stretch_ab import (
     render_table,
     rubberband_absence,
 )
-
 from tests.unit.audio import fixtures
 
 # The harness loads librosa; keep it selectable with the rest of the DSP suite.

@@ -20,6 +20,9 @@ SONG_CONTENT_RESET = "song_content_reset"
 # MICROTUNE (TUN-4Q7W): alternate-tuning bolt-on. Set when a song is bound to a
 # pulled non-12-TET tuning — records the cached .ascl ref + the derived blob.
 SONG_TUNING_SET = "song_tuning_set"
+# #261: the song's declared genre (payload {genre}; None clears it). Selects the
+# reference curve the analysis compares the master's tonal balance against.
+SONG_GENRE_SET = "song_genre_set"
 TRACK_CREATED = "track_created"
 TRACK_UPDATED = "track_updated"
 TRACK_DELETED = "track_deleted"
@@ -73,6 +76,9 @@ ENVELOPE_DELETED = "envelope_deleted"
 BREAKPOINT_ADDED = "breakpoint_added"
 BREAKPOINT_REMOVED = "breakpoint_removed"
 BREAKPOINTS_REPLACED = "breakpoints_replaced"
+# #243: a span-scoped replace — kept distinct from BREAKPOINTS_REPLACED so a
+# reader of that kind can still assume whole-timeline semantics.
+BREAKPOINTS_REPLACED_IN_SPAN = "breakpoints_replaced_in_span"
 # ENV-7G4K: a perform-routed arc was gesture-recorded into Live's
 # arrangement automation (sync-state, like ABLETON_LINK_SET).
 AUTOMATION_PERFORMED = "automation_performed"

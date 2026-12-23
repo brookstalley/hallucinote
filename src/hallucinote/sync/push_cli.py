@@ -63,8 +63,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from hallucinote.db import init_db, mutations as M, queries as Q, resolve_db_path
 from hallucinote import paths
+from hallucinote.db import init_db, mutations as M, queries as Q, resolve_db_path
 from hallucinote.sync import (
     chain_rebuild,
     live_escalation,
@@ -727,7 +727,7 @@ def _vendored_remote_script_pkg() -> str:
     return str(install_dir / "hallucinote_mcp")
 
 
-def _version_mismatch_recovery(result: "push_execute.ExecuteResult") -> str | None:
+def _version_mismatch_recovery(result: push_execute.ExecuteResult) -> str | None:
     """SYN-5C3J: teach the recovery that actually clears an engine↔Remote-Script
     version mismatch.
 
@@ -770,7 +770,7 @@ def _version_mismatch_recovery(result: "push_execute.ExecuteResult") -> str | No
         "each is a fingerprint of the package's CONTENT, not a git commit — "
         "`git cat-file -t` will reject it, and no checkout of it exists. Two "
         "paths:\n"
-        "  1. Update the Remote Script to match the CLI: run `/ableton-mcp-install`, "
+        "  1. Update the Remote Script to match the running server: run `/ableton-mode-switch`, "
         "then fully quit and reopen Live (Live caches Control Surface modules at "
         "startup — `/mcp` alone won't reload them).\n"
         "  2. Keep the live session and pin the CLI to the Remote Script's own "
@@ -1181,6 +1181,7 @@ def _cmd_execute(args: argparse.Namespace) -> int:
             actor="sync",
             reason=args.reason or f"push_cli execute (session={args.session_id})",
             perform_slowdown_factor=args.perform_slowdown,
+            verify_perform=args.verify_perform,
             only=only,
             start_at=start_at,
             stop_after=stop_after,
@@ -1681,6 +1682,18 @@ def main(argv: list[str] | None = None) -> int:
              "song tempo so the fixed tick rate lays down FACTOR× more "
              "breakpoints per beat (costs FACTOR× wall-clock). Default 1.0 = "
              "off. Only affects the performed_automation phase.",
+    )
+    # #478: opt-in, because it holds Live's transport for work the operator
+    # must ask for. The cost is stated before the pass when it is on.
+    p_exec.add_argument(
+        "--verify-perform", action="store_true", default=False,
+        dest="verify_perform",
+        help="after the realtime perform, read each recorded arc back from "
+             "Live at 3 beats inside its span and compare it with the "
+             "authored curve. Costs one seek per sampled beat (the transport "
+             "stays stopped; the playhead moves and is returned). A diverged "
+             "arc is re-performed on the next push and marks the push "
+             "INCOMPLETE. Default off.",
     )
     # PSH-2R7K: phase-targeting. Run a scoped slice of the phase sequence so
     # recovery from a halt is one command instead of a full replay (incl. the

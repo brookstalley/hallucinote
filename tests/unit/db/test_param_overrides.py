@@ -12,8 +12,7 @@ import json
 
 import pytest
 
-from hallucinote.db import init_db, mutations as M, queries as Q
-from hallucinote.db import events as E
+from hallucinote.db import events as E, init_db, mutations as M, queries as Q
 
 
 @pytest.fixture

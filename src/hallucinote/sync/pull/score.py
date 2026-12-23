@@ -11,12 +11,12 @@ from typing import Any
 from hallucinote.db import mutations as M, queries as Q
 
 from ._core import (
+    ApplyResult,
     PullCall,
     PullPlan,
-    ApplyResult,
-    _join_bar_beat,
-    _is_numeric_id_name,
     _beats_to_position_bar,
+    _is_numeric_id_name,
+    _join_bar_beat,
 )
 
 

@@ -1,0 +1,33 @@
+# Verbatim from examples/angle-of-the-light/build.py at commit 02be0ec, lines 503-532.
+# Only the prose is read; the names below are never resolved.
+
+def _outro(conn, tracks, length):
+    """The reveal, then the collapse.
+
+    Bar 1: the brass holds the chorus voicing UNCHANGED while the bass slides
+    Ab -> D. Nothing is transposed; the triumph is not destroyed, it is
+    identified. Bar 2: C drops to Cb and the chord is D fully diminished.
+
+    The octave drop that follows is NOT authored here as notes — clip_pitch_bend
+    cannot be pushed to Live (no auto-encode path; see the mix pass), so it rides
+    a Shifter device-parameter envelope instead.
+    """
+    slot = 7
+    return {
+        # The same five pitches the chorus was radiant on, held straight through
+        # the bass move. If this voicing ever changes, the song stops arguing.
+        "Brass Sustain": _clip(conn, tracks, "Brass Sustain", "outro reveal",
+                               length, slot,
+                               [note(p, 0, 4, 100) for p in _TRIUMPH_VOICING]
+                               + [note(p, 4, 4, 92)
+                                  for p in (D4, F4, Ab4, B3 + 12)]),
+        "Sub": _clip(conn, tracks, "Sub", "outro slide", length, slot, [
+            note(Ab1, 0, 1.0, 96), note(D1, 1.0, 3.0, 104),
+            note(D1, 4.0, 4.0, 88)]),
+        "Pad": _clip(conn, tracks, "Pad", "outro pad", length, slot,
+                     [note(p + 12, 0, 4, 58) for p in _TRIUMPH_VOICING]
+                     + [note(p + 12, 4, 4, 54) for p in (D4, F4, Ab4, B3 + 12)]),
+        "Perc": _clip(conn, tracks, "Perc", "outro impact", length, slot, [
+            note(CRASH, 0, 3.0, 120), note(TOM_LO, 0, 1.5, 116),
+            note(CRASH, 4, 4.0, 104)]),
+    }

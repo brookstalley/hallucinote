@@ -1,14 +1,12 @@
 """ableton_track schema + handler behavior."""
 from __future__ import annotations
 
-
 import pytest
 
 from hallucinote_mcp import schema
 from hallucinote_mcp.dispatcher import dispatch
 from hallucinote_mcp.testing import isolated_actions
 from hallucinote_mcp.wire import Request
-
 
 # ---------- Fakes ----------
 

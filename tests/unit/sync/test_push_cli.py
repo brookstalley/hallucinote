@@ -19,7 +19,6 @@ import pytest
 from hallucinote.db import init_db, mutations as M, queries as Q
 from hallucinote.sync import live_escalation, push, push_cli
 
-
 _LINK_FIELDS: dict[str, str] = {
     "track": "track_index",
     "return": "return_index",
@@ -2871,6 +2870,7 @@ def _shortfall_journal(song_dir, name="track-3.json"):
     """A journal left by a rebuild that FINISHED and rebound its links, with
     some captured values unrestored — the #538 shortfall state."""
     import json
+
     from hallucinote.sync import chain_rebuild
     d = song_dir / ".rebuild"
     d.mkdir(exist_ok=True)
@@ -2935,6 +2935,7 @@ def test_cli_execute_still_refuses_a_mid_flight_journal_beside_a_shortfall(
     )
     _shortfall_journal(tmp_path, "track-3.json")
     import json
+
     from hallucinote.sync import chain_rebuild
     (tmp_path / ".rebuild" / "track-5.json").write_text(json.dumps({
         "version": chain_rebuild.JOURNAL_VERSION,
@@ -3132,7 +3133,9 @@ def test_version_mismatch_recovery_teaches_pin_recipe():
     assert "Remote Scripts/Hallucinote/hallucinote_mcp" in text
     assert "PYTHONPATH" in text
     assert "preflight" in text
-    assert "ableton-mcp-install" in text  # the reinstall path is offered too
+    # the re-vendor path is offered too — through the mode switch (#312), which
+    # vendors from the running server, not the first-install skill
+    assert "ableton-mode-switch" in text
 
 
 def test_version_mismatch_recovery_never_calls_the_suffix_a_commit():

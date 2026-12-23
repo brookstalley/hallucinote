@@ -16,6 +16,7 @@ from hallucinote.workspace import (
     ENV_PROJECT_DIR,
     ENV_SONGS_ROOT,
     Workspace,
+    enumerate_song_slugs,
     find_workspace,
     find_workspaces_below,
     resolve_song_dir,
@@ -154,6 +155,74 @@ def test_marker_used_when_no_env(proj):
 
 def test_legacy_fallback_when_nothing(proj):
     assert resolve_song_dir("x", start=proj) == Path("songs") / "x"
+
+
+# ---------------------------------------------------------------------------
+# enumerate_song_slugs — the slug-less counterpart of resolve_song_dir. Every
+# CLI with an `--all` enumerates through it, so each rung is pinned here once.
+# ---------------------------------------------------------------------------
+
+
+def _has_captures(song: Path) -> bool:
+    return (song / "captures").is_dir()
+
+
+def test_enumeration_uses_the_songs_root_env_var_first(proj, monkeypatch):
+    _write_marker(proj, '[workspace]\nlayout = "monorepo"\n')
+    (proj / "songs" / "decoy" / "captures").mkdir(parents=True)
+    elsewhere = proj / "elsewhere"
+    (elsewhere / "gamma" / "captures").mkdir(parents=True)
+    monkeypatch.setenv(ENV_SONGS_ROOT, str(elsewhere))
+
+    assert enumerate_song_slugs(_has_captures, start=proj) == ["gamma"]
+
+
+def test_enumeration_uses_the_marker_above(proj):
+    _write_marker(proj, '[workspace]\nlayout = "monorepo"\nsongs_root = "tracks"\n')
+    (proj / "tracks" / "b" / "captures").mkdir(parents=True)
+    (proj / "tracks" / "a" / "captures").mkdir(parents=True)
+    (proj / "sub").mkdir()
+
+    assert enumerate_song_slugs(_has_captures, start=proj / "sub") == ["a", "b"]
+
+
+def test_enumeration_descends_like_the_resolver(proj):
+    """The resolver descends to a lone marker below, so the enumerator must."""
+    _write_marker(proj / "examples", '[workspace]\nlayout = "monorepo"\nsongs_root = "."\n')
+    (proj / "examples" / "demo" / "captures").mkdir(parents=True)
+
+    assert enumerate_song_slugs(_has_captures, start=proj) == ["demo"]
+    assert resolve_song_dir("demo", start=proj) == proj.resolve() / "examples" / "demo"
+
+
+def test_enumeration_falls_back_to_the_legacy_songs_dir(proj, monkeypatch):
+    monkeypatch.chdir(proj)
+    (proj / "songs" / "x" / "captures").mkdir(parents=True)
+
+    assert enumerate_song_slugs(_has_captures, start=proj) == ["x"]
+
+
+def test_enumeration_applies_the_callers_predicate(proj):
+    _write_marker(proj, '[workspace]\nlayout = "monorepo"\n')
+    (proj / "songs" / "kept" / "captures").mkdir(parents=True)
+    (proj / "songs" / "skipped" / "analysis").mkdir(parents=True)
+    (proj / "songs" / "stray.txt").write_text("not a song")
+
+    assert enumerate_song_slugs(_has_captures, start=proj) == ["kept"]
+    assert enumerate_song_slugs(lambda song: True, start=proj) == ["kept", "skipped"]
+
+
+def test_a_single_song_workspace_enumerates_its_own_slug(proj):
+    """The marker's directory IS the song, whatever the predicate says."""
+    _write_marker(proj, '[workspace]\nlayout = "song"\nslug = "solo"\n')
+
+    assert enumerate_song_slugs(lambda song: False, start=proj) == ["solo"]
+
+
+def test_a_missing_songs_root_enumerates_nothing(proj, monkeypatch):
+    monkeypatch.setenv(ENV_SONGS_ROOT, str(proj / "absent"))
+
+    assert enumerate_song_slugs(_has_captures, start=proj) == []
 
 
 # ---------------------------------------------------------------------------

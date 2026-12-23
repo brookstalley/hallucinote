@@ -20,7 +20,6 @@ from __future__ import annotations
 from ..handlers import browser as browser_handlers
 from ..schema import Action, ParamSpec, register
 
-
 _ROOTS = (
     "instruments", "audio_effects", "midi_effects", "drums", "plugins",
     "samples", "user_library", "packs",

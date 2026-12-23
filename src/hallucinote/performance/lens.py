@@ -50,8 +50,9 @@ matching the stdlib-only core-library posture and ``theory.lint``.
 from __future__ import annotations
 
 import statistics
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal, Mapping, Sequence
+from typing import Any, Literal
 
 from hallucinote.performance.correlation import (
     RELIABLE_ACF_ONSETS,

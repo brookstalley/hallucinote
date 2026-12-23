@@ -15,7 +15,6 @@ from ._core import (
     _uuid,
 )
 
-
 TIMING_MODES = frozenset({"native", "grid"})
 
 
@@ -189,9 +188,59 @@ def set_song_tuning(
     )
 
 
+@_atomic
+def set_song_genre(
+    conn: sqlite3.Connection,
+    *,
+    song_id: str,
+    genre: str | None,
+    actor: str = "system",
+    request_id: str | None = None,
+    reason: str | None = None,
+) -> None:
+    """Declare the song's genre, or clear it with ``None``.
+
+    Stored as the author wrote it (surrounding whitespace stripped): the
+    analysis matches it to a reference curve by slug, so ``"Hip-Hop"`` and
+    ``"hip hop"`` select the same curve, and the display form survives for the
+    reader. A genre with no shipped curve is a valid declaration — the analysis
+    then records a skip naming it — so this does not validate against the
+    curves, and the DB layer stays free of any audio import.
+
+    Idempotent: a no-op (no event) when the column already matches.
+    """
+    if genre is not None:
+        genre = genre.strip()
+        if not genre:
+            raise ValueError(
+                "genre must be a non-empty string, or None to clear the "
+                "declared genre"
+            )
+    actor, request_id = _resolve_actor_and_request(actor, request_id)
+    row = conn.execute(
+        "SELECT genre FROM songs WHERE id = ?", (song_id,)
+    ).fetchone()
+    if row is None:
+        raise ValueError(f"no song with id {song_id!r}")
+    if row["genre"] == genre:
+        return
+    conn.execute("UPDATE songs SET genre = ? WHERE id = ?", (genre, song_id))
+    _touch_song(conn, song_id)
+    _emit(
+        conn,
+        E.SONG_GENRE_SET,
+        {"genre": genre},
+        song_id=song_id,
+        actor=actor,
+        request_id=request_id,
+        reason=reason,
+    )
+
+
 __all__ = [
     "TIMING_MODES",
     "create_song",
+    "set_song_genre",
     "set_song_timing_mode",
     "set_song_tuning",
 ]

@@ -12,7 +12,6 @@ from hallucinote_mcp.handlers.device import _resolve_device_path
 from hallucinote_mcp.testing import isolated_actions
 from hallucinote_mcp.wire import Request
 
-
 # ---------- Fakes ----------
 
 
@@ -126,7 +125,7 @@ class FakeBrowserItem:
         *,
         uri: str = "",
         is_loadable: bool = True,
-        children: tuple["FakeBrowserItem", ...] = (),
+        children: tuple[FakeBrowserItem, ...] = (),
     ):
         self.name = name
         self.uri = uri
@@ -213,7 +212,7 @@ class FakeBrowser:
     ``FakeBrowserItem`` instances and then call the load action.
     """
 
-    def __init__(self, song: "FakeSong", view: "FakeApplicationView"):
+    def __init__(self, song: FakeSong, view: FakeApplicationView):
         self._song = song
         self._view = view
         self.instruments = FakeBrowserRoot("Instruments")
@@ -241,7 +240,7 @@ class FakeBrowser:
 
 
 class FakeApplication:
-    def __init__(self, song: "FakeSong"):
+    def __init__(self, song: FakeSong):
         self.view = FakeApplicationView()
         self.browser = FakeBrowser(song, self.view)
 
@@ -255,7 +254,7 @@ class FakeSongView:
     faithful fake reproduces THAT: ``load_handler``'s generic select-then-load
     path lands the device on the master, exactly as on any other track."""
 
-    def __init__(self, song: "FakeSong") -> None:
+    def __init__(self, song: FakeSong) -> None:
         self._song = song
         self._selected: Any = None
 

@@ -40,7 +40,7 @@ master fader the delivered peak is ≈ −2.7 dBTP.
 **One honest limit.** The analyzer captures stems **pre-fader** and this report's
 `master_fader_db` came back stale (`0.0` while Live read `0.775`), so the
 per-stem LUFS-I and the per-section masking numbers in
-`analysis/20260811T051617Z.json` are **pre-fader and do NOT reflect this
+`measurements/20260811T051617Z.json` are **pre-fader and do NOT reflect this
 rebalance** — they are byte-identical to the before-report. The evidence the
 rebalance landed is the master bus (−4.2 dB, 256 fewer overshoots) and Live's own
 readback, not the stem rows. **The bass-vs-bed masking figure is therefore still

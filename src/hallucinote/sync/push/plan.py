@@ -13,11 +13,12 @@ from hallucinote.db.connection import transaction
 from ._core import PushPlan
 from .arrangement import plan_push_arrangement, plan_push_cue_points
 from .clips import plan_push_clips
-from .devices import plan_push_devices, plan_push_device_sidechain
+from .devices import plan_push_device_sidechain, plan_push_devices
 from .envelopes import plan_push_envelopes
 from .mix import plan_push_mix
 from .perform import (
     PERFORM_OUTCOME_RECORDED,
+    VERIFY_DIVERGED,
     plan_push_performed_automation,
     record_perform_result,
 )
@@ -25,7 +26,6 @@ from .routing import plan_push_routing
 from .scenes import plan_push_scenes
 from .tempo import plan_push_tempo_map, plan_push_time_signature_map
 from .tracks import plan_push_song_returns, plan_push_song_tracks
-
 
 # PSH-ARRPROBE: the arrangement probe map is either an already-materialized
 # ``{track_index: [clip, ...]}`` dict (tests / non-execute callers) or a
@@ -376,7 +376,7 @@ def plan_push_song(
             plan_fn=lambda: plan_push_scenes(
                 conn, song_id=song_id, session_id=session_id,
             ),
-            description="Ensure the set has >= max session-clip slot scenes (pre-pass for clips; session clip slots are scene rows).",
+            description="Ensure the set has >= max session-clip slot scenes (pre-pass for clips; session clip slots are scene rows), then write each section scene's tempo and meter.",
         ),
         PushPhase(
             name="clips",
@@ -582,6 +582,11 @@ _ACK_ONLY_KINDS: frozenset[str] = frozenset({
     # structural property, not a Hallucinote entity — there's no per-scene DB
     # row to link, so the key is ack-only.
     "scene",
+    # Per-scene tempo / meter (ableton_scene set_tempo / set_signature),
+    # keyed by scene slot. Ack-only for the same reason as `scene`: a scene is
+    # a projection of the section and clip rows, with no row of its own.
+    "scene_tempo",
+    "scene_signature",
     # PSH-6W2J: refresh notes on an ALREADY-linked arrangement clip via
     # ableton_clip(action='replace_notes', location='arrangement'). The
     # placement's `arrangement_clip` binding already exists (recorded when the
@@ -676,6 +681,11 @@ def _describe_arc_outcome(arc: dict[str, Any], *, fingerprinted: bool) -> str:
     UNVERIFIED for it would send the reader hunting a recording fault that
     never happened. ``fingerprinted`` is the fallback for a server predating
     the field, and is named for what it actually observed.
+
+    A ``--verify-perform`` read-back that found the lane off the authored
+    curve outranks both: the handler recorded something, just not the ride
+    that was authored, so the line says DIVERGED rather than a softer
+    "recorded, NOT FINGERPRINTED".
     """
     span = arc.get("span_beats") or []
     where = (
@@ -688,6 +698,8 @@ def _describe_arc_outcome(arc: dict[str, Any], *, fingerprinted: bool) -> str:
         verdict = "recorded" if fingerprinted else "recorded, NOT FINGERPRINTED"
     else:
         verdict = str(outcome).upper()
+    if (arc.get("verification") or {}).get("verdict") == VERIFY_DIVERGED:
+        verdict = "DIVERGED"
     return (
         f"{arc.get('arc_id')} {where}{verdict} "
         f"({arc.get('updates_written')} value writes)"

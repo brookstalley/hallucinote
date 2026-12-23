@@ -46,8 +46,9 @@ pairwise-interval analysis is a later read-side lens over the same NoteDicts.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal, Mapping, Sequence
+from typing import Any, Literal
 
 from hallucinote.theory.model import Progression, pc_name
 

@@ -4,7 +4,7 @@ Manual smoke tests that exercise `hallucinote-mcp` against a real Ableton Live p
 
 Each smoke is reproducible and self-contained: open Live, run the listed MCP calls in order, compare the observed output against the expected output, record pass/fail in `.prawduct/.session-reflected` or the chunk's evidence note.
 
-Smokes here are gates for round-trip reliability — when a Live API behavior is assumed by code but not verified empirically, the unit suite gives false confidence (see `.claude/rules/learnings/core.md` — `Unit fakes that mirror an *assumed* Live API give false confidence`).
+Smokes here are gates for round-trip reliability — when a Live API behavior is assumed by code but not verified empirically, the unit suite gives false confidence (see `.claude/rules/learnings/testing.md` — `Unit fakes that mirror an *assumed* Live API give false confidence`).
 
 ---
 
@@ -22,7 +22,7 @@ Smokes here are gates for round-trip reliability — when a Live API behavior is
 ### Prerequisites
 
 - Ableton Live 12.4 installed and the active version Hallucinote MCP targets.
-- Hallucinote MCP installed into Live (`/ableton-mcp-install` if not already; if reinstalling for a code change, `/mcp` to reconnect Claude Code's bridge and **fully quit + reopen Live** so the Control Surface module reloads — see project memory `project_mcp_reconnect_workflow`).
+- Hallucinote MCP installed into Live (`/ableton-mcp-install` if not already; after a code change, `/mcp` to reconnect Claude Code's bridge first, then `/ableton-mode-switch`, then **fully quit + reopen Live** so the Control Surface module reloads — see project memory `project_mcp_reconnect_workflow`).
 - A new empty Live set (`File → New Live Set`).
 
 ### Steps
@@ -79,7 +79,7 @@ Smokes here are gates for round-trip reliability — when a Live API behavior is
 
 If S-1 fails, before W7-A starts:
 
-1. Replace `_find_existing_envelope` (`handlers/automation.py:171-194`) with an implementation that **iterates `clip.automation_envelopes` and matches by parameter identity**. Use a stable identifier on each envelope's `parameter` attribute (e.g., `parameter.name`, plus disambiguation by parent device / track index when needed). **Do NOT use `is` for the parameter comparison** — Live re-wraps API objects (`.claude/rules/learnings/core.md` — `Never use is for Live API object identity`).
+1. Replace `_find_existing_envelope` (`handlers/automation.py:171-194`) with an implementation that **iterates `clip.automation_envelopes` and matches by parameter identity**. Use a stable identifier on each envelope's `parameter` attribute (e.g., `parameter.name`, plus disambiguation by parent device / track index when needed). **Do NOT use `is` for the parameter comparison** — Live re-wraps API objects (`.claude/rules/learnings/live-api.md` — ``Never use `is` for Live API object identity``).
 2. Add a `FakeClip` variant in the test fakes that simulates the destructive behavior, and pin the new fallback against it.
 3. Re-run S-1 to confirm the fix.
 4. Record evidence and proceed to W7-A.
@@ -219,7 +219,7 @@ a second push skips every arc as unchanged; group + return + master-
 chain-device arcs ride the same phase.
 
 **Prereqs.** Remote Script refreshed to a build carrying the `perform`
-action (`/ableton-mcp-install` + full Live quit/reopen — the handler is
+action (`/mcp` reconnect, `/ableton-mode-switch`, full Live quit/reopen — the handler is
 Live-side; `a5479db86125` predates it). A set with a group track
 (closes lom-probe-results.md row 13's opportunistic re-verify in a real
 song) and a device on the master chain (placed manually — DEV-2M9K —

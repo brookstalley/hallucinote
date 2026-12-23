@@ -13,7 +13,6 @@ from typing import overload
 
 from hallucinote.analyzer_identity import ANALYZER_DEVICE_NAME
 
-
 # Live 12.4 unconditionally prefixes every `ReturnTrack.name` with a
 # `<slot-letter>-` segment (A-, B-, ..., Z-). Storing the prefixed form in
 # the DB causes double-prefixing on push (DB "A-Reverb" → Live "A-A-Reverb").

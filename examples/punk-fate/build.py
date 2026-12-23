@@ -49,7 +49,12 @@ from hallucinote.generators.primitives import (
     TOM_HI,
     TOM_LO,
 )
-from hallucinote.melody import MelodicProfile, MelodyReport, SectionMelody, analyze_melody
+from hallucinote.melody import (
+    MelodicProfile,
+    MelodyReport,
+    SectionMelody,
+    analyze_melody,
+)
 from hallucinote.performance import PerformanceProfile, apply_profile
 from hallucinote.theory.model import Progression
 

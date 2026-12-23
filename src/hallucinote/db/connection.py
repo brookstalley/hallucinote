@@ -5,9 +5,9 @@ import shutil
 import sqlite3
 import subprocess
 import threading
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator
 
 from hallucinote.workspace import resolve_song_dir
 
@@ -378,6 +378,10 @@ _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     # set_song_tuning; the core path reads neither. See hallucinote.tuning.
     ("songs", "tuning_ref", "TEXT"),
     ("songs", "tuning_data", "TEXT"),
+    # #261: the song's declared genre, which selects the tonal-balance reference
+    # curve the analysis compares the master against. Nullable, NULL = none
+    # declared (every existing song migrates to NULL). Set by set_song_genre.
+    ("songs", "genre", "TEXT"),
     # #496: bar-ruler provenance on the three bar-position tables. `map` = a
     # position resolved through `time_signature_map`, which is the mutator
     # default and what every writer in the tree now produces; `uniform` = bars

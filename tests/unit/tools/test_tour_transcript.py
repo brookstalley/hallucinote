@@ -19,11 +19,11 @@ from pathlib import Path
 import pytest
 
 from tools.tour_transcript import (
+    FORBIDDEN,
     IGNORED_BLOCKS,
     IGNORED_TYPES,
     RENDERED_BLOCKS,
     RENDERED_TYPES,
-    FORBIDDEN,
     RedactionFailure,
     TranscriptError,
     UnknownBlockType,
@@ -34,8 +34,8 @@ from tools.tour_transcript import (
     load,
     main,
     redact,
-    repo_root_of,
     render,
+    repo_root_of,
     select,
     to_turns,
     tool_line,

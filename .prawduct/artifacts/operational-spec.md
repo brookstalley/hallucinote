@@ -21,8 +21,10 @@ people who need them will look:
 - **Releasing a version** — [`docs/release-process.md`](../../docs/release-process.md).
   The step that bites: a release must re-vendor when the wire-shape fingerprint has
   changed, or installed users hit a handshake mismatch.
-- **Installing and repairing a user's bridge** — `/hallucinote:ableton-mcp-install`,
-  with `python -m hallucinote_mcp.cli preflight` as the diagnostic. Recovery for each
+- **Installing and repairing a user's bridge** — `/hallucinote:ableton-mcp-install` for a
+  first install or a missing piece (Remote Script, analyzer, Control Surface slot);
+  `/hallucinote:ableton-mode-switch` for a version mismatch after an update or a
+  checkout switch, run after the server has been respawned (`/mcp`) on the new code. `python -m hallucinote_mcp.cli preflight` is the diagnostic. Recovery for each
   runtime is tabulated in [`architecture.md`](architecture.md).
 
 Revisit this artifact if a hosted component is ever introduced — a shared song

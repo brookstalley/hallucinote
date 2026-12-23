@@ -123,22 +123,25 @@ last it conflicts with none.
 
 ### Phase 0 — integrator, solo, before any dispatch
 
-- [ ] **#487** — one mechanical, behaviour-free commit from `ruff check --fix` at a pinned
+- [x] **#487** — one mechanical, behaviour-free commit from `ruff check --fix` at a pinned
   version. The 3 non-autofixable sites get reasoned `noqa`, never an ignore widening. Keep it
-  clear of every behaviour change.
+  clear of every behaviour change. **Done 2026-09-23** (`a74e21fb`, reproduced byte-for-byte
+  from its parent). Only Live 12 is supported, and it embeds Python 3.11, so the package
+  vendored into Live needs no lower lint target than the repo's 3.10 floor. The re-vendor
+  check is queued in `operator-verification.md`.
 - [x] **`bar_ruler` and #237-A's column — already landed.** #496 and #237 shipped on their own
   branches, and they brought their registry entries with them: `bar_ruler` is on
   `arrangement_clips` / `cue_points` / `sections` in `db/schema.sql` with `_ADDED_COLUMNS`
   entries beside it in `db/connection.py`. Nothing to pre-land for C12, which is itself done.
-- [ ] **Registry pre-land**, one commit, for what is left: the
-  `BREAKPOINTS_REPLACED_IN_SPAN` event constant (#243), which is still absent from the tree;
-  and the version bump shared by #253 and #261. Columns land nullable and unused — no reader,
-  no writer, no behaviour change.
+- [x] **Registry pre-land** — `BREAKPOINTS_REPLACED_IN_SPAN` (#243) landed 2026-09-23,
+  registered and classified in the replay smoke test, with no emitter yet.
 
-  **Resolve the version reference before writing that commit.** This plan says
-  "the SCHEMA_VERSION bump", and there is no bare `SCHEMA_VERSION` in the DB layer to bump.
-  The two candidates are `SNAPSHOT_SCHEMA_VERSION` (`capture.py`) and `inventory.SCHEMA_VERSION`
-  — different surfaces with different readers. Decide which #253 and #261 actually share.
+  **The version bump was dropped from Phase 0, not deferred inside it.** The version #253
+  and #261 share is neither candidate this plan named: it is `SCHEMA_VERSION` in
+  `src/hallucinote/audio/report.py`. Pre-landing it is not behaviour-free, because
+  `compare.ensure_comparable` refuses to diff reports across versions, so every existing
+  report would stop being comparable with nothing having changed. It bumps with the first
+  chunk that changes the report schema. See the bump-owner rule below.
 
 ---
 
@@ -148,7 +151,11 @@ Merged ahead of the phase: **#498** capture-arm-order fix, so
 `hallucinote_mcp/.../handlers/render.py` is out of every delegate's diff.
 
 Ownership is **disjoint by construction** — every path appears in exactly one row, verified
-against the tree rather than assumed. A delegate that finds it needs a file owned by another
+against the tree rather than assumed. **Re-verified 2026-09-23** against `e2d5acbf`, 289
+commits after the first check. It was no longer disjoint, and three rows named the wrong
+files. The corrected rows and the collision rules are in
+*Ownership re-verification — 2026-09-23* below, and they win over this table where the two
+differ. A delegate that finds it needs a file owned by another
 row stops and reports instead of editing it.
 
 | Chunk | State | Items | Owns (exclusive) |
@@ -165,6 +172,44 @@ row stops and reports instead of editing it.
 | C10 | open | #239 | new `src/hallucinote/constraint/` package |
 | C11 | open | #243 | the envelope mutator under `src/hallucinote/db/mutations/`; the `BuildSession` collision guard |
 | C12 | **shipped elsewhere** | ~~#496 #237A~~ | — closed on their own branches before this plan merged |
+
+### Ownership re-verification — 2026-09-23
+
+No item has shipped: every issue's verifiable signal still reads as not done. Corrected
+rows:
+
+- **C4** owns `hallucinote_mcp/.../install_paths.py`, `cli/__main__.py`, new
+  `cli/switch_status.py`, `server.py` (the PRIMER only), the `ableton-mcp-install`,
+  `ableton-mode-switch` (new), `ableton-pull` and `song-workflow` skills, `docs/known-issues.md`,
+  `docs/dev-vs-use-coexistence.md` and `docs/skills.md`. `preflight.py` is not touched.
+- **C8** owns `src/hallucinote/audio/masking.py` (`_MUSICAL_REGIONS`, `_region_label`) and
+  `audio/bark.py`. The band labels were never in `levels.py` or `markdown_refs.py`.
+- **C10** also owns `src/hallucinote/arrangement.py`.
+- **C6** also owns `examples/punk-fate/` (one run moves to `measurements/`).
+- **Every delegate brief** must say that the MCP package runs inside Live 12 (Python 3.11)
+  and on the host (3.10+). It can use 3.10 features and nothing newer.
+- **#478** only imports `sample_authored_curve`, which already exists in
+  `sync/envelope_curve.py` (it landed with #479).
+
+Collision rules. Each file below is touched by two or more chunks; the rule says who
+writes it.
+
+- **`audio/report.py` — C8, C9, #261. Serialize C8 → C9, and C9 owns the one
+  `SCHEMA_VERSION` bump** to `"2"`. C8's ceiling field lands first under version 1; the
+  field is additive, and C9's bump covers the release. #261 (and #253 if it lands in the
+  same release) rides C9's bump rather than bumping again: two bumps orphan the reports
+  between them for nobody's benefit. `[DECISION: owner may veto — C9 was picked as bump
+  owner because it is the first schema-changing chunk to land.]`
+- **`server_side/analysis.py` — C9 substantive; C5 and C6 one-line comment fixes.** C9 owns
+  it. C5 and C6 put their comment edits in their reports, and the coordinator applies them
+  at merge.
+- **`docs/song-authoring-conventions.md` — C2, C3, C5, C6.** Coordinator-owned, like
+  `cli.py`. Each delegate returns its section's prose in its report, and the coordinator
+  places it. C6's rewrite of the retention section is the one exception, and it is C6's.
+- **`db/events.py`, `db/mutations/__init__.py` — C11, #261.** These are append-only.
+  #261 is sequenced after Phase 1, so this is not a live conflict.
+- **`audio/analyze.py` — C9, #261.** Different functions, and #261 lands later.
+- **`cli.py` — C2, C3, C6.** Coordinator-owned, as already planned.
 
 **C4 and C8 lost an item each, not a chunk.** #310 shipped in RELBLK-V19 and #503 on its own
 branch; the paths those rows own are still owned by them for the items that remain.
@@ -188,17 +233,112 @@ ceilings silently compare different spans) · #283 R5–R6 and #308 after Phase 
 Suggested concurrency: **six delegates at once**, refilling as each merges. The binding
 constraint is disk and integrator attention, not correctness.
 
+## Chunks
+
+One section per chunk, so the deliverable check can read what each one owns. Merged
+chunks list what they actually changed, including the coordinator's integration edits.
+Open chunks list their ownership from the re-verification above. The GitHub issue stays
+the spec.
+
+### Chunk C5: pull view state + per-scene tempo (#250, #259)
+Merged 2026-09-23. `src/hallucinote/sync/pull/_core.py`, `src/hallucinote/sync/pull/mix.py`,
+`src/hallucinote/sync/pull_cli.py`, `src/hallucinote/sync/push/scenes.py`,
+`src/hallucinote/sync/push/plan.py`, `src/hallucinote/sync/push/tempo.py`,
+`src/hallucinote/audio/alignment.py`, `tests/unit/sync/test_pull.py`,
+`tests/unit/sync/test_push_scenes.py`. Integration: `hallucinote_mcp/src/hallucinote_mcp/server_side/analysis.py`
+(`_collect_tempo_map` docstring), `skills/ableton-pull/SKILL.md`, `docs/song-authoring-conventions.md`,
+`.prawduct/artifacts/sync-boundary-contract.md`.
+
+### Chunk C7: phrase-altitude contour grading (#499)
+Merged 2026-09-23. `src/hallucinote/melody/lens.py`, `src/hallucinote/melody/profile.py`,
+`tests/unit/melody/test_lens.py`.
+
+### Chunk C8: the air-band label stops at the measured ceiling (#502)
+Merged 2026-09-23. `src/hallucinote/audio/bark.py`, `src/hallucinote/audio/masking.py`,
+`src/hallucinote/audio/report.py`, `tests/unit/audio/test_bark.py`, `tests/unit/audio/test_masking.py`.
+Integration: `src/hallucinote/audio/analyze.py`, `tests/unit/audio/test_analyze.py`,
+`skills/mix-review/SKILL.md`, `.prawduct/artifacts/masking-analyzer-goals.md`.
+
+### Chunk C10: the declared-constraint lens (#239)
+Merged 2026-09-23. `src/hallucinote/constraint/__init__.py`, `src/hallucinote/constraint/lens.py`,
+`src/hallucinote/arrangement.py`, `tests/unit/constraint/test_lens.py`, `tests/unit/test_arrangement.py`.
+Integration: `src/hallucinote/meter.py` (`is_strong_offset`),
+`.prawduct/artifacts/declared-constraint-substrate.md`, `docs/song-authoring-conventions.md`.
+
+### Chunk C11: span-scoped breakpoint writes (#243)
+Merged 2026-09-23. `src/hallucinote/db/mutations/devices.py`, `src/hallucinote/db/mutations/_core.py`,
+`src/hallucinote/db/mutations/build.py`, `src/hallucinote/db/mutations/__init__.py`,
+`tests/unit/db/test_mutations.py`, `tests/unit/db/test_event_replay_smoke.py`.
+Integration: `.prawduct/project-state.yaml` (decision record), `docs/song-authoring-conventions.md`.
+
+### Chunk C478: read perform arcs back across their span (#478)
+Merged 2026-09-23. `src/hallucinote/sync/push/perform.py`, `src/hallucinote/sync/push_execute.py`,
+`src/hallucinote/sync/push_cli.py`, `tests/unit/sync/test_push_perform.py`.
+Integration: `src/hallucinote/sync/push/plan.py` (`_describe_arc_outcome`),
+`.prawduct/operator-verification.md`.
+
+### Chunk C2: prose drift tool (#220)
+Merged 2026-09-23. `src/hallucinote/tools/prose_drift.py`, `src/hallucinote/tools/templates/song/build.py.tmpl`,
+`docs/running-the-engine.md`, `tests/unit/tools/test_prose_drift.py`,
+`tests/unit/tools/fixtures/prose_drift/phantom_shifter_build.py.txt`,
+`tests/unit/tools/fixtures/prose_drift/phantom_shifter_snapshot.json`.
+Integration: `src/hallucinote/cli.py`, `docs/song-authoring-conventions.md`.
+
+### Chunk C3: kit library (#258)
+Merged 2026-09-23. `src/hallucinote/kit_library.py`, `src/hallucinote/kits.py`, `src/hallucinote/capture.py`,
+`docs/capability-truth.md`, `tests/unit/test_kit_library.py`, `tests/unit/test_kits.py`,
+`tests/unit/capture/test_capture.py`. Integration: `src/hallucinote/cli.py`, `docs/running-the-engine.md`,
+`docs/song-authoring-conventions.md`, `tests/conftest.py` (kit-library isolation).
+
+### Chunk C4: install + mode-switch status (#311, #312)
+Merged 2026-09-23. `hallucinote_mcp/src/hallucinote_mcp/install_paths.py`,
+`hallucinote_mcp/src/hallucinote_mcp/cli/__init__.py`, `hallucinote_mcp/src/hallucinote_mcp/cli/switch_status.py`,
+`hallucinote_mcp/src/hallucinote_mcp/server.py`, `skills/ableton-mcp-install/SKILL.md`,
+`skills/ableton-mode-switch/SKILL.md`, `skills/ableton-pull/SKILL.md`, `skills/song-workflow/SKILL.md`,
+`docs/known-issues.md`, `docs/dev-vs-use-coexistence.md`, `docs/skills.md`,
+`hallucinote_mcp/tests/unit/test_install_skill_consistency.py`, `hallucinote_mcp/tests/unit/test_switch_status.py`.
+Integration: `README.md`, `docs/release-process.md`, `.claude/rules/learnings/core.md`.
+
+### Chunk C6: evidence retention (#455)
+Merged 2026-09-23. `src/hallucinote/takes.py`, `src/hallucinote/tools/evidence_cli.py`,
+`examples/punk-fate/measurements/20260811T051617Z.json`, `examples/punk-fate/decisions/07-the-bass-carries-the-engine.md`,
+`docs/song-authoring-conventions.md`, `docs/tour.md`, `tests/unit/test_takes.py`,
+`tests/unit/tools/test_evidence_cli.py`, `tests/preferences/test_evidence_retention.py`,
+`tests/preferences/test_tour_freshness.py`. Integration: `src/hallucinote/cli.py`,
+`src/hallucinote/tools/captures_cli.py`, `hallucinote_mcp/src/hallucinote_mcp/server_side/analysis.py`.
+
+### Chunk C9: imaging control pair, Chunk A (#292)
+Merged 2026-09-23. Owns the release's one report `SCHEMA_VERSION` bump ("2").
+`src/hallucinote/audio/analyze.py`, `src/hallucinote/audio/report.py`, `src/hallucinote/audio/__init__.py`,
+`hallucinote_mcp/src/hallucinote_mcp/server_side/analysis.py`, `skills/mix-review/SKILL.md`,
+`skills/compose-review/SKILL.md`, `tests/unit/audio/test_image_realization.py`, `tests/unit/audio/test_analyze.py`,
+`tests/unit/audio/test_lens_gating_declared.py`, `tests/unit/audio/test_report.py`,
+`hallucinote_mcp/tests/unit/test_declared_image_controls.py`. Integration: `hallucinote_mcp/src/hallucinote_mcp/server.py`,
+`skills/render-analyze/SKILL.md`, `.prawduct/artifacts/arrangement-model.md`,
+`hallucinote_mcp/tests/unit/test_handlers_analysis.py`.
+
+### Chunk C261: reference curves machinery (#261)
+Merged 2026-09-23. Machinery only; the per-genre curves are the owner's step (licensed corpus).
+`src/hallucinote/audio/reference.py`, `src/hallucinote/audio/reference_curves/manifest.json`,
+`src/hallucinote/tools/build_reference_curves.py`, `src/hallucinote/audio/report.py`,
+`src/hallucinote/audio/analyze.py`, `src/hallucinote/audio/__init__.py`, `pyproject.toml`,
+`src/hallucinote/db/schema.sql`, `src/hallucinote/db/connection.py`, `src/hallucinote/db/events.py`,
+`src/hallucinote/db/mutations/songs.py`, `src/hallucinote/db/mutations/__init__.py`,
+`hallucinote_mcp/src/hallucinote_mcp/server_side/analysis.py`, `skills/mix-review/SKILL.md`,
+`tests/unit/audio/test_reference.py`, `tests/unit/tools/test_build_reference_curves.py`.
+Integration: `src/hallucinote/cli.py`, `docs/running-the-engine.md`, `docs/song-authoring-conventions.md`.
+
 ### Status
 
 Nothing here was ticked by this plan. The two ticked boxes record work that shipped on
 other branches while the plan sat unmerged — they are closed, not delivered from here.
 
-- [ ] Phase 0 — #487 · registry pre-land (`bar_ruler` half already landed)
-- [ ] #479 (dispatch first)
-- [x] C1 — shipped elsewhere · [ ] C2 · [ ] C3 · [ ] C4 (#311 #312) · [ ] C5 · [ ] C6
-- [ ] C7 · [ ] C8 (#502) · [ ] C9 · [ ] C10 · [ ] C11 · [x] C12 — shipped elsewhere
-- [ ] #478 (after #479) · [ ] #261 (after #502)
-- [ ] Phase 2 — #486, solo, last
+- [x] Phase 0 — #487 · registry pre-land (event constant only; the version bump was dropped as not behaviour-free)
+- [x] #479 (dispatch first) — built and reviewed 2026-09-22 on `fix/479-envelope-staircase`, merged into the integration branch; three Live boxes pending in `operator-verification.md`
+- [x] C1 — shipped elsewhere · [x] C2 · [x] C3 · [x] C4 (#311 #312) · [x] C5 · [x] C6
+- [x] C7 · [x] C8 (#502) · [x] C9 · [x] C10 · [x] C11 · [x] C12 — shipped elsewhere
+- [x] #478 (after #479) · [x] #261 (after #502) — machinery; curves await the owner's corpus
+- [x] Phase 2 — #486, solo, last — built on `chore/486-raw-sql-reads`, fast-forwarded here 2026-12-22 after merging `develop`
 
 ---
 

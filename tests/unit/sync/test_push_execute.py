@@ -14,9 +14,7 @@ from dataclasses import dataclass
 import pytest
 
 from hallucinote.db import init_db, mutations as M, queries as Q
-from hallucinote.sync import push_execute
-from hallucinote.sync import live_escalation
-
+from hallucinote.sync import live_escalation, push_execute
 
 _LINK_FIELDS: dict[str, str] = {
     "track": "track_index",

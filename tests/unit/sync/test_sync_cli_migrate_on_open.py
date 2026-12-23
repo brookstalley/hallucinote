@@ -27,7 +27,6 @@ from hallucinote.sync import compat, pull_cli, push_cli
 from hallucinote.sync.push._core import PushPlan
 from hallucinote.sync.push.routing import plan_push_routing
 
-
 # The seven columns RTE-1K9T added to ``tracks`` — absent on a pre-0.9.5 DB, and
 # what the routing planner reads. Migrating on open must restore all of them.
 _ROUTING_COLUMNS = (

@@ -20,7 +20,26 @@ The push CLI spawns its own MCP server side from the plugin's environment, which
 The Remote Script vendored into Live carries the fingerprint it was installed from.
 Check out a branch whose copy of any of those files differs, even with no local edits, and every CLI probe refuses with a version mismatch until the Remote Script is reinstalled; branches that differ only outside those paths keep working.
 The MCP tools inside a running session keep working, because that server process already has the old code in memory, which makes the failure look intermittent.
-Do engine work in a git worktree and leave the checkout the Remote Script was installed from where it is, or reinstall the Remote Script (`/hallucinote:ableton-mcp-install`) and restart Live after the switch.
+Do engine work in a git worktree and leave the checkout the Remote Script was installed from where it is, or, after the switch, run `/mcp` → reconnect so the server is on the new branch's code, then re-vendor the Remote Script to it (`/hallucinote:ableton-mode-switch`) and restart Live.
+
+## Re-vendoring while Live is open is inert until Live restarts
+
+On macOS, `/hallucinote:ableton-mcp-install` and `/hallucinote:ableton-mode-switch` vendor the Remote Script while Live is running, and warn instead of refusing.
+The new code takes effect only after a full quit (⌘Q) and reopen of Live, which is why that step is always left to you and why the install is never reported as working before it.
+Read this before tightening the rule back to "quit Live first": the claim it would rest on — that Live can lock the Remote Script files — was measured and does not hold on macOS.
+
+Measured 2026-09-09 on macOS 26.3.1 with Live 12.4.5, with the Control Surface loaded and serving, a set open and eight analyzer instances running:
+
+- **Live holds no open file under the User Library.** `lsof -p <live-pid>` shows zero descriptors under `Remote Scripts` or anywhere in `User Library`. Max keeps its own working copies of the analyzer elsewhere, so the `.amxd` is not held open either. macOS has no mandatory locking, and the vendor's final step is a directory rename, which an open descriptor cannot block.
+- **Nothing in the vendored tree is imported after startup.** Loading the Control Surface imports the whole tree eagerly, down through `actions/`, `handlers/render.py` and `analyzer/`. The only function-level imports are two circular-import shims between modules that are already loaded, plus the stub's own lazy import. A render therefore reads nothing from disk, and re-selecting the Control Surface in Preferences reuses the modules already in memory.
+- **A mixed-version state cannot pass silently.** The Remote Script computes its version when it is imported, so after a re-vendor it still reports the old fingerprint. Against a new server the handshake refuses with its teaching error until Live restarts.
+
+Two residual edges remain:
+
+- **Preferences can briefly miss the surface.** The vendor swaps the install directory with two renames. For well under a millisecond between them `Remote Scripts/Hallucinote` does not exist, and a Preferences scan landing in that window would drop *Hallucinote* from the Control Surface list until Preferences is reopened.
+- **Wait for a render to finish before replacing the analyzer.** An analyzer instantiated after the swap would load the new device into a session whose other instances run the old one.
+
+The measurement covers macOS only. Windows can hold a lock on a directory an application has open, so the install skill still asks you to quit Live there.
 
 ## A dead audio engine looks like a stalled perform, and leaves the tempo slowed
 

@@ -7,7 +7,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 import pytest
 
 from hallucinote.db import init_db, mutations as M, queries as Q
-from hallucinote.markdown_refs import _relpath, _SONG_PATH_RE, reindex_corpus
+from hallucinote.markdown_refs import _SONG_PATH_RE, _relpath, reindex_corpus
 
 
 @pytest.fixture

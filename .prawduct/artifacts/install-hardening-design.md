@@ -149,7 +149,7 @@ and atomically rewrites (uninstall's mirror).
 
 ### Skill = orchestration only
 
-**install:** preflight (1 read) → present the plan + confirm (Live closed, User Library,
+**install:** preflight (1 read) → present the plan + confirm (Live closed on Windows — on macOS it may stay open and is restarted afterwards, #311 — User Library,
 scope) → `configure-mcp`/`install-remote-script`/`install-analyzer` (≤3 atomic, self-
 verifying mutations) → render the existing fresh/update hand-off. From ~8 mixed
 read/mutate Bash calls to 1 read + ≤3 clearly-described mutations; the mutations *should*

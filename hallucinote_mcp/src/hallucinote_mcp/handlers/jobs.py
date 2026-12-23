@@ -21,8 +21,9 @@ from __future__ import annotations
 
 import datetime as dt
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable, Literal
+from typing import Any, Literal
 from uuid import uuid4
 
 JobState = Literal["running", "done", "failed"]
@@ -202,7 +203,7 @@ class JobRegistry:
         kind: JobKind,
         detail: dict[str, Any] | None = None,
         eta_seconds: int | None = None,
-    ) -> "tuple[Job, bool]":
+    ) -> tuple[Job, bool]:
         """Atomic one-at-a-time-per-kind claim. Returns ``(job, created)``:
 
           - ``(existing, False)`` if an active (``running``) job of ``kind``

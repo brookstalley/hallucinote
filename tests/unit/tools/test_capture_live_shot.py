@@ -161,7 +161,7 @@ class _Preflight:
 
 
 class _Request:
-    def __init__(self, owner: "FakeCoreGraphics", grants: bool):
+    def __init__(self, owner: FakeCoreGraphics, grants: bool):
         self._owner = owner
         self._grants = grants
         self.restype = None

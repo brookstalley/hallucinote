@@ -31,10 +31,10 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-from dataclasses import dataclass
-from dataclasses import field as dc_field
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field as dc_field
 from functools import cached_property
-from typing import Any, Literal, Mapping, Sequence
+from typing import Any, Literal
 
 import numpy as np
 

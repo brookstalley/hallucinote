@@ -17,9 +17,9 @@ from __future__ import annotations
 import json
 import socket as _socket  # noqa: F401  (used as a type hint target)
 import struct
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any, Iterable
-
+from typing import Any
 
 # Hallucinote-MCP listens on this port inside Live. Different from the legacy
 # fork's 9877 so both can coexist while a user migrates.
@@ -68,7 +68,7 @@ class Request:
         return out
 
     @classmethod
-    def from_dict(cls, obj: dict[str, Any]) -> "Request":
+    def from_dict(cls, obj: dict[str, Any]) -> Request:
         if not isinstance(obj, dict):
             raise ValueError(f"request must be a dict, got {type(obj).__name__}")
         tool = obj.get("tool")
@@ -239,8 +239,8 @@ def check_version_compat(
       should upgrade the pip package.
     * **mismatch**: both set but different → typically the Remote Script
       is stale (the MCP server side updates more freely; the Remote Script
-      requires a re-copy plus Live restart). The user should re-run
-      ``/ableton-mcp-install`` and restart Live.
+      requires a re-copy plus Live restart). The user should run
+      ``/ableton-mode-switch`` and restart Live.
     """
     if not request_version:
         return error(
@@ -272,7 +272,7 @@ def check_version_compat(
             f"differ.",
             hint=(
                 "If the Remote Script side is stale (the common case): "
-                "run `/ableton-mcp-install` to refresh the vendored copy "
+                "run `/ableton-mode-switch` to refresh the vendored copy "
                 "in Live's User Library, then fully quit and reopen Live "
                 "(Live caches Control Surface modules at startup, so a "
                 "restart is required — `/mcp` alone won't help). If the "
@@ -330,7 +330,7 @@ def check_version_compat_with_override(
         f"{local_version!r}. This bypass CAN RESULT IN DATA CORRUPTION on "
         "mutating calls — the action surface or wire shape may differ "
         "between the two halves. Use only during development. To clear "
-        "the drift, run `/ableton-mcp-install` and restart Live, or "
+        "the drift, run `/ableton-mode-switch` and restart Live, or "
         "`pip install -U hallucinote-mcp` + `/mcp` depending on which "
         "side is stale."
     )
@@ -422,7 +422,7 @@ def recv_message(sock: _socket.socket, timeout: float | None = None) -> dict[str
                 f"{_MAX_MESSAGE_BYTES}"
             )
         payload = _recv_exact(sock, length)
-    except _socket.timeout as exc:
+    except TimeoutError as exc:
         raise FrameError(f"socket read timed out after {timeout}s") from exc
     obj = json.loads(payload.decode("utf-8"))
     if not isinstance(obj, dict):

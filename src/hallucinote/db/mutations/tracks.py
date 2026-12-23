@@ -18,7 +18,6 @@ from ._core import (
 )
 from .links import ABLETON_LINK_KINDS, unlink_db_from_ableton
 
-
 TRACK_KINDS = frozenset({"midi", "audio", "master", "group"})
 
 

@@ -30,12 +30,12 @@ ROOT = "<repo-root>"
 sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.join(ROOT, "hallucinote_mcp/src"))
 
-from hallucinote_mcp import client                       # noqa: E402
-from hallucinote_mcp.wire import Request                 # noqa: E402
-from hallucinote.db.connection import init_db            # noqa: E402
-from hallucinote.db import queries as Q                  # noqa: E402
+from hallucinote.db import queries as Q  # noqa: E402
+from hallucinote.db.connection import init_db  # noqa: E402
 from hallucinote.sync.geometry import _position_bar_to_beats  # noqa: E402
-from hallucinote.sync.push._core import _notes_for_mcp   # noqa: E402
+from hallucinote.sync.push._core import _notes_for_mcp  # noqa: E402
+from hallucinote_mcp import client  # noqa: E402
+from hallucinote_mcp.wire import Request  # noqa: E402
 
 DB = "<songs-workspace>/songs/alien/alien-compose--alien.db"
 TRACK_INDEX = 1          # Drums (1-based MCP index)

@@ -13,10 +13,8 @@ import json
 
 import pytest
 
-from hallucinote_mcp import install_paths as P
-from hallucinote_mcp import mcp_config as mc
+from hallucinote_mcp import install_paths as P, mcp_config as mc
 from hallucinote_mcp.cli import main
-
 
 # --- the install write path is gone (new contract) -------------------------
 

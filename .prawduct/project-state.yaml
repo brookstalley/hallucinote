@@ -277,6 +277,10 @@ technical_decisions:
       rationale: "Bindings to Ableton don't live on core rows. Multiple sessions per song are intentional — one song can be bound to several Live sets without aliasing. `link_db_to_ableton(session_id, db_kind, db_id, ableton_index)` is the generic mutator that replaced three per-domain link_*_to_ableton functions."
       alternatives_considered: "Per-domain ableton_index columns on every entity row (rejected — coupled core schema to the rendering layer)."
       date: "2026-05-15 (chunk 1)"
+    - decision: "One automation timeline per envelope identity; sections share it through span-scoped writes (#243)"
+      rationale: "The identity (song, target_kind, target track, send return, parameter_path) mirrors Live's one automation lane per parameter, so a second, section-scoped key would only move the merge to push time, where the section intent is gone. Two sections author disjoint spans of the one timeline with `replace_breakpoints_in_span`; overlapping spans in one build are refused rather than merged, because choosing a winner is a musical decision."
+      alternatives_considered: "Section- or placement-scoped envelope key / per-section sub-envelope identities (rejected — Live has one lane; multiplies rows for it); make add_breakpoint delete-then-insert (rejected — changes an append-only mutator's contract); last-writer-wins over an overlap (rejected — the original defect at a narrower scale)."
+      date: "2026-09-23 (#243, wave-1 C11)"
 
   integrations:
     - decision: "Greenfield `hallucinote-mcp` v1.0 as the MCP layer (in-repo, replacing AbletonMCP fork)"
@@ -666,7 +670,7 @@ tests_dirs: tests hallucinote_mcp/tests examples
 backlog_format_version: 2
 
 # Stamped by /prawduct:backlog list/pick/triage — resolves the backlog-overdue-grooming advisory.
-backlog_last_groomed_at: 2026-09-10
+backlog_last_groomed_at: 2026-09-23
 
 # THE LIVE BACKLOG. Set at the MG4 migration-scrub cutover 2026-08-10, after
 # `verify-migration` exited 0 with all five lists empty (225 source items, 225
@@ -756,16 +760,17 @@ distribution: plugin
 # Critic NOTE 2026-06-04.)
 base_branch: develop
 
+# Review-depth risk surfaces — the owner's answer (2026-09-23) to "where would a
+# missed defect cost you most?" was "no such place", so this is the explicit
+# opt-out: every change is reviewed at the depth its size suggests.
+risk_surfaces: []
+
 # Governance-file size ceiling in KB for the session-briefing nudge (default 40).
 # Raised for THIS file, whose bulk is `technical_decisions` + `design_decisions` —
 # the Reasoned Decisions principle working, not bloat. change-log.md is not covered
 # by the raise: it is ROLLED at each release cut instead (docs/release-process.md
 # step 1, "Roll the log"). Do NOT raise past ~58 without deciding that separately:
-# the learnings corpus (now .claude/rules/learnings/core.md, ~58 KB) is governed
+# the learnings corpus (.claude/rules/learnings/ — core.md plus path-scoped area files) is governed
 # by its own learnings byte budget since prawduct 3.6, not by this ceiling. Full reasoning: the 2026-09-08 change-log
 # entry for scope=governance-file-sizes.
 oversized_file_threshold_kb: 55
-learnings_budgets:
-  core.md:
-    kb: 57
-    reason: "the 2026-09-21 migration moved the whole pre-3.6 corpus (102 rules, ~56.3 KB) into core.md verbatim under ## Unsorted; no rule was added, so this is the legacy corpus arriving, not growth. Splitting it into path-scoped area files is real work owed separately, not something to force at migration time by trimming rules to fit. Ceiling is the smallest whole KB above the file so the over-and-grew gate still sees the next addition; new rules pay from duplication or earn their own raise."

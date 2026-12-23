@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 import sys
 
-
 from hallucinote_mcp.cli import main as cli_main
 from hallucinote_mcp.cli.preflight import _build_report
 
@@ -327,8 +326,8 @@ def test_an_unreadable_installed_tree_is_not_reported_as_no_install(tmp_path, mo
     advisory blind, and collapsing that into the same `null` as "no install"
     hands the operator the benign reading of the one case that is not benign.
     """
-    from hallucinote_mcp.cli import preflight as PF
     from hallucinote_mcp import install_paths as P
+    from hallucinote_mcp.cli import preflight as PF
 
     lib = tmp_path / "UserLib"
     rs = P.remote_script_install_dir(lib)
@@ -355,8 +354,8 @@ def test_a_diff_that_could_not_run_is_not_reported_as_no_files_differ(tmp_path, 
     `matches_vendored_content` says False: a report contradicting itself, and
     the half a reader believes is the concrete list.
     """
-    from hallucinote_mcp.cli import preflight as PF
     from hallucinote_mcp import install_paths as P
+    from hallucinote_mcp.cli import preflight as PF
 
     lib = tmp_path / "UserLib"
     rs = P.remote_script_install_dir(lib)
@@ -381,8 +380,8 @@ def test_an_unreadable_source_tree_is_named_as_the_source_side(tmp_path, monkeyp
     """The mirror of the installed-tree case, and it points the other way: if
     the SOURCE cannot be read, re-vendoring from it would ship whatever could
     not be read, so the operator must not be sent to `--force`."""
-    from hallucinote_mcp.cli import preflight as PF
     from hallucinote_mcp import install_paths as P
+    from hallucinote_mcp.cli import preflight as PF
 
     lib = tmp_path / "UserLib"
     rs = P.remote_script_install_dir(lib)
@@ -485,8 +484,8 @@ def test_a_server_root_that_is_not_a_package_withholds_rather_than_fingerprints_
     """The same guard install-remote-script applies to --from-package-root: a
     typo, or the repo root passed instead of the package dir, is not a reference
     — and fingerprinting it would produce a confident, wrong verdict."""
-    from hallucinote_mcp.cli import preflight as pf
     from hallucinote_mcp import install_paths as P
+    from hallucinote_mcp.cli import preflight as pf
 
     lib = tmp_path / "UserLib"
     (P.remote_script_install_dir(lib) / "hallucinote_mcp").mkdir(parents=True)

@@ -88,7 +88,7 @@ class TuningData:
         )
 
     @classmethod
-    def from_blob(cls, blob: str) -> "TuningData":
+    def from_blob(cls, blob: str) -> TuningData:
         """Reconstruct from a ``songs.tuning_data`` JSON string. Inverse of
         :meth:`to_blob`; ``from_blob(d.to_blob()) == d``."""
         raw = json.loads(blob)

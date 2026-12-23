@@ -35,7 +35,7 @@ Stdlib only; it reports, it never edits a note.
 from __future__ import annotations
 
 from collections import Counter
-from typing import Sequence
+from collections.abc import Sequence
 
 from hallucinote.melody.intervals import melodic_intervals
 

@@ -23,8 +23,9 @@ Pure stdlib; ruler-not-stamp.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Mapping, Sequence
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:  # avoid a runtime cycle — lens imports economy
     from hallucinote.recurrence.lens import MotifRecall, RecurrenceFinding
@@ -75,7 +76,7 @@ class MotivicEconomy:
         }
 
 
-def _counted(recalls: Sequence["MotifRecall"]) -> list["MotifRecall"]:
+def _counted(recalls: Sequence[MotifRecall]) -> list[MotifRecall]:
     """The occurrences that COUNT as recalls: beyond their home section, and at or
     above the analysis's coverage floor.
 
@@ -90,7 +91,7 @@ def _counted(recalls: Sequence["MotifRecall"]) -> list["MotifRecall"]:
     return [r for r in recalls if r.counts_as_recall]
 
 
-def _recurring_motifs(recalls: Sequence["MotifRecall"]) -> set[str]:
+def _recurring_motifs(recalls: Sequence[MotifRecall]) -> set[str]:
     """The distinct motifs that recur BEYOND their home section, counting only
     occurrences at or above the coverage floor."""
     return {r.motif for r in _counted(recalls)}
@@ -98,7 +99,7 @@ def _recurring_motifs(recalls: Sequence["MotifRecall"]) -> set[str]:
 
 def summarize_economy(
     registered: Sequence[str],
-    recalls: Sequence["MotifRecall"],
+    recalls: Sequence[MotifRecall],
     motif_note_counts: Mapping[str, int],
 ) -> MotivicEconomy:
     """Compute the economy summary off the registered motif set + the detected
@@ -143,8 +144,8 @@ def summarize_economy(
 
 def economy_finding(
     registered: Sequence[str],
-    recalls: Sequence["MotifRecall"],
-) -> list["RecurrenceFinding"]:
+    recalls: Sequence[MotifRecall],
+) -> list[RecurrenceFinding]:
     """The ONE finding the economy path may emit: registered-but-never-recalled, as
     an INFO coaching QUESTION (intended one-shot, or a planned recall that didn't
     land?). NEVER a "be more economical" verdict (DR-3, Temperley style-relativity).

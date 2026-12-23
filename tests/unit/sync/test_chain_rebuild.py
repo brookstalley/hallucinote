@@ -28,14 +28,12 @@ import json
 import pytest
 
 import hallucinote_mcp.actions  # noqa: F401  — registers every Action
-from hallucinote_mcp import schema as mcp_schema
-from hallucinote_mcp.dispatcher import validate_params
-
 from hallucinote.analyzer_identity import ANALYZER_DEVICE_NAME
 from hallucinote.db import init_db, mutations as M, queries as Q
 from hallucinote.sync import chain_rebuild, live_escalation
 from hallucinote.sync.push import devices as push_devices
-
+from hallucinote_mcp import schema as mcp_schema
+from hallucinote_mcp.dispatcher import validate_params
 
 # ---------------------------------------------------------------------------
 # The fake Live

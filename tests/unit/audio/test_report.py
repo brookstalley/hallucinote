@@ -23,6 +23,8 @@ from hallucinote.audio.report import (
     MixReport,
     PartCrossRhythm,
     Polymeter,
+    ReferenceBandDelta,
+    ReferenceCurveDelta,
     ReverbVerification,
     SectionEnergy,
     SectionMetrics,
@@ -58,7 +60,10 @@ def test_schema_version_is_pinned():
         stems=[_make_stem()],
         master=_make_stem(track_id="master"),
     )
-    assert report.schema_version == "1"
+    # "2": `width_realizations` became the two-axis `image_realizations`, and
+    # each section gained `masking_ceiling_hz`. A bump refuses every earlier
+    # report as a compare_to baseline, so it is pinned rather than inferred.
+    assert report.schema_version == "2"
 
 
 def test_to_json_dict_round_trips_through_json():
@@ -122,7 +127,7 @@ def test_to_json_dict_round_trips_through_json():
     serialized = json.dumps(as_dict)
     deserialized = json.loads(serialized)
 
-    assert deserialized["schema_version"] == "1"
+    assert deserialized["schema_version"] == "2"
     assert deserialized["song_slug"] == "reggae-metal"
     assert len(deserialized["stems"]) == 2
     assert deserialized["overshoots"][0]["attribution"][0] == ["track:1", 0.41]
@@ -628,3 +633,59 @@ def test_db_seq_serializes_and_defaults_none():
     assert report.to_json_dict()["db_seq"] is None
     report.db_seq = 4823
     assert report.to_json_dict()["db_seq"] == 4823
+
+
+def test_reference_curve_delta_defaults_to_null_on_the_wire():
+    """The key is always present: null when the lens declined (a skip entry
+    says why), so a reader can tell that from a report that predates it."""
+    report = MixReport(
+        song_slug="x", captures_dir="/tmp/x", captured_at="20260528T120000Z",
+        analyzer_signature="sig", stems=[_make_stem()],
+        master=_make_stem(track_id="master"),
+    )
+    out = report.to_json_dict()
+    assert "reference_curve_delta" in out
+    assert out["reference_curve_delta"] is None
+
+
+def test_reference_curve_delta_serializes_with_its_bound_and_a_null_for_an_empty_band():
+    delta = ReferenceCurveDelta(
+        genre="rock",
+        reference_label="Rock",
+        n_tracks=42,
+        ceiling_hz=15500.0,
+        normalisation="band_sum",
+        curve_code_version="abc123def456",
+        bands=(
+            ReferenceBandDelta(
+                lower_hz=0.0, upper_hz=100.0, measured_db=float("-inf"),
+                reference_db=-9.5, delta_db=float("-inf"),
+                reference_p25_db=-11.0, reference_p75_db=-8.0,
+            ),
+            ReferenceBandDelta(
+                lower_hz=12000.0, upper_hz=15500.0, measured_db=-17.0,
+                reference_db=-18.5, delta_db=1.5,
+                reference_p25_db=-20.0, reference_p75_db=-17.5,
+            ),
+        ),
+    )
+    report = MixReport(
+        song_slug="x", captures_dir="/tmp/x", captured_at="20260528T120000Z",
+        analyzer_signature="sig", stems=[_make_stem()],
+        master=_make_stem(track_id="master"), reference_curve_delta=delta,
+    )
+    out = json.loads(json.dumps(report.to_json_dict(), allow_nan=False))
+    wire = out["reference_curve_delta"]
+    assert wire["genre"] == "rock"
+    assert wire["n_tracks"] == 42
+    assert wire["ceiling_hz"] == 15500.0
+    assert wire["curve_code_version"] == "abc123def456"
+    assert wire["bands"][0]["measured_db"] is None
+    assert wire["bands"][0]["delta_db"] is None
+    assert wire["bands"][1] == {
+        "lower_hz": 12000.0, "upper_hz": 15500.0, "measured_db": -17.0,
+        "reference_db": -18.5, "delta_db": 1.5,
+        "reference_p25_db": -20.0, "reference_p75_db": -17.5,
+    }
+    # Additive on version 2: it rides the existing schema, no bump.
+    assert out["schema_version"] == "2"

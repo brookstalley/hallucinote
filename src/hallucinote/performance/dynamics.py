@@ -15,7 +15,8 @@ from the de-duplicated onset-event list the lens already builds, not raw notes.
 from __future__ import annotations
 
 import statistics
-from typing import Any, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 NoteDict = dict[str, Any]  # same shape the lens/realization modules use
 

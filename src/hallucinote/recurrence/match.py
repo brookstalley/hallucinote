@@ -13,7 +13,7 @@ vocabulary, so the read is exact, render-free, pure-stdlib — no corpus, no mod
 Three facts shape the algorithm (all verified against the real sun-zone-done
 fixtures — design.md §4):
 
-  * **Tiling (research.md §3, .claude/rules/learnings/core.md "Variation ops are tiling-safe only on
+  * **Tiling (research.md §3, .claude/rules/learnings/composition.md "Variation ops are tiling-safe only on
     single-cycle motifs").** M is one clean cycle; L is M tiled across the section
     and shifted to the section start. The matcher slides M's span across the tiling
     grid rather than comparing whole spans (which false-negatives).
@@ -57,8 +57,9 @@ never decides whether a recall *should* be there.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Sequence
+from typing import Any
 
 NoteDict = dict[str, Any]
 Triple = tuple[float, int, float]  # (start_beats, pitch, duration_beats)
@@ -570,7 +571,7 @@ def _match_at_alignment(
 
     # --- tier 1: composed scale time map ------------------------------------
     # Collected once so the free-duration tier re-probes exactly the same candidates.
-    scale_probes: list[tuple[str, "int | None", list[Triple], float]] = []
+    scale_probes: list[tuple[str, int | None, list[Triple], float]] = []
     for (plabel, rdelta, mapped, cpat, cdelta) in transpose_maps + invert_maps:
         for f in _scale_candidates(placed, cpat, delta=cdelta):
             if f > 0:

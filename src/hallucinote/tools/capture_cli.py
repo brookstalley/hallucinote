@@ -20,7 +20,8 @@ Workflow (deterministic — NODE-ADDR Chunk B):
      `songs/<slug>/captured_session.refresh.json` (carrying `browser_path`
      forward from the existing snapshot).
   3. ``diff`` the refresh against the committed snapshot; on confirm, ``merge``
-     + overwrite (the `/song-snapshot` skill drives the gate).
+     + overwrite, then ``hallucinote kits record`` the canonical file (the
+     `/song-snapshot` skill drives the gate).
   4. `build.py` calls `hallucinote.capture.replay_capture(...)` to ingest.
 
 CLI subcommands:
@@ -66,7 +67,6 @@ import argparse
 import json
 import sys
 from pathlib import Path
-
 
 from hallucinote.capture import (
     SNAPSHOT_SCHEMA_VERSION,
@@ -203,8 +203,8 @@ def _park_playhead_at_zero(probe) -> str | None:
     # Trust the seek handler's settle poll rather than reading current_song_time
     # back here: Live 12.x's getter can return a stale cached value within the
     # same callback as the setter, so a read-back is not evidence the write
-    # landed (.claude/rules/learnings/core.md, "do NOT verify a transport write by reading the same
-    # property back"). `settled_beats` is what the handler polled for.
+    # landed (.claude/rules/learnings/live-api.md, "Live API: trust the side effect, not the getter
+    # readback"). `settled_beats` is what the handler polled for.
     settled = result.get("settled_beats")
     if settled is None or abs(float(settled)) > _BEAT_EPSILON:
         return (

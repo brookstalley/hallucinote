@@ -24,8 +24,9 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
+from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     # Type-only: sqlite3 is FORBIDDEN as a top-level runtime import here —
@@ -35,6 +36,7 @@ if TYPE_CHECKING:
     import sqlite3
 
 from ..dispatcher import LiveContext  # noqa: F401  (used in type hints)
+
 # jobs.py lives in the FINGERPRINTED handlers/ set (it runs in BOTH processes —
 # render's worker uses it Live-side, analyze's uses it here server-side), so the
 # server-side analyze handlers reach UP into it. This is server_side → handlers,
@@ -57,13 +59,15 @@ logger = logging.getLogger("hallucinote_mcp.analysis")
 # gated by runs_server_side=True).
 try:
     from hallucinote.audio import (
+        IMAGE_CONTROL_PARAMETERS,
         DeclaredEnvelope,
+        DeclaredImageControl,
         DeclaredReverbSend,
-        DeclaredWidthControl,
         SectionEnergy,
         SectionWindow,
         TempoSegment,
         analyze_mix,
+        image_control_axis,
         is_stale,
         loaded_signature,
     )
@@ -71,6 +75,7 @@ try:
     from hallucinote.audio.levels import live_fader_gain
     from hallucinote.db import queries as Q
     from hallucinote.db.connection import init_db, resolve_db_path
+
     # The write half of the persisted-path contract — status.json is written
     # into the git-tracked analysis/ dir alongside the reports, so the path it
     # carries is anchored to the song dir, not to this machine.
@@ -79,16 +84,18 @@ try:
         portable_text,
         resolve_portable_path,
     )
-    from hallucinote.workspace import explain_unresolved_song
+
     # Reuse the canonical bar→beat converter the push planner uses — it walks
     # the song's time_signature_map so meter changes accumulate exactly. Both
     # section windows and tempo-map segments are positioned through it.
     from hallucinote.sync.push import _position_bar_to_beats
+
     # The canonical "newest take" ordering, shared with the retention sweep
     # (`hallucinote.takes`). The two MUST agree: a sweep that ordered takes
     # differently from this selector could delete the very take the next
     # analysis would have chosen.
     from hallucinote.takes import recency_key
+    from hallucinote.workspace import explain_unresolved_song
     _HAS_HALLUCINOTE = True
 except ImportError:  # pragma: no cover - exercised in Live's vendored env
     analyze_mix = None  # type: ignore[assignment]
@@ -99,7 +106,9 @@ except ImportError:  # pragma: no cover - exercised in Live's vendored env
     DeclaredEnvelope = None  # type: ignore[assignment, misc]
     DeclaredReverbSend = None  # type: ignore[assignment, misc]
     DeclaredSpeech = None  # type: ignore[assignment, misc]
-    DeclaredWidthControl = None  # type: ignore[assignment, misc]
+    DeclaredImageControl = None  # type: ignore[assignment, misc]
+    IMAGE_CONTROL_PARAMETERS = {}  # type: ignore[assignment]
+    image_control_axis = None  # type: ignore[assignment]
     SectionEnergy = None  # type: ignore[assignment, misc]
     SectionWindow = None  # type: ignore[assignment, misc]
     TempoSegment = None  # type: ignore[assignment, misc]
@@ -119,6 +128,7 @@ except ImportError:  # pragma: no cover - exercised in Live's vendored env
 # keeps the convention sweep-safe — if the surface-ID format ever
 # changes, the analyzer module is the single point of update.
 from ..analyzer.setup import track_id_for_surface  # noqa: E402
+
 # The nested-rack descent cap, shared with the wire-side resolver so the
 # extract and `device_path` cannot disagree about how deep a rack may go.
 from ..handlers.device import DEVICE_PATH_DEPTH_CAP  # noqa: E402
@@ -280,8 +290,8 @@ def _existing_db_path(song_slug: str) -> Path:
 
 
 def _collect_declared_sends(
-    conn: "sqlite3.Connection", song_id: str,
-) -> list["DeclaredReverbSend"]:
+    conn: sqlite3.Connection, song_id: str,
+) -> list[DeclaredReverbSend]:
     """Lift DB-declared reverb-send intents into ``DeclaredReverbSend`` records
     for ``analyze_mix``, using an already-open connection.
 
@@ -309,31 +319,33 @@ def _collect_declared_sends(
     ]
 
 
-# Device parameters that are stereo-WIDTH controls. Deliberately a small closed
-# set of exact names rather than a substring match: "Spread" on a Phaser-Flanger
-# spreads notch frequencies WITHIN a channel and is not a width control at all —
-# mistaking it for one is the exact confusion that made a wet flanger read as
-# stereo when the stem was bit-exact mono (STR-4C8N). Add names here only after
-# confirming the parameter moves the L/R image.
-_WIDTH_PARAMETER_NAMES = frozenset({"Stereo Width"})
+# Which parameter names count as image controls, and on which axis, is
+# ``hallucinote.audio.IMAGE_CONTROLS`` — one table, shared with the
+# scope note every report carries, so what this walk collects and what the report
+# says it collects cannot drift apart.
 
-# Unity width — Live's Utility default. A pull writes a row for EVERY parameter
-# Live reports on a device, not only the ones an author touched, so presence in
-# the DB is not evidence of intent: without this filter every untouched Utility
-# in the song contributes a "declared 100 %" row, and a naturally wide stem
-# carrying one presents to /mix-review as `declared 100 % / measured -3 dB` — a
-# contradiction with an intent nobody expressed. The cost is the reverse case: a
-# width DELIBERATELY held at unity is indistinguishable from an untouched one and
-# is not listed. That asymmetry is the right way round — the lens exists to
-# surface contradictions with real intent, and a fabricated declaration
-# manufactures them.
-_UNITY_WIDTH_DISPLAYS = frozenset({"100 %", "100%", "100.0 %", "100.0%", "100"})
+# Each axis's identity value — the setting that leaves the image alone. A pull
+# writes a row for EVERY parameter Live reports on a device, not only the ones an
+# author touched, so presence in the DB is not evidence of intent: without this
+# filter every untouched Utility in the song contributes a "declared 100 %" and a
+# "declared C" row, and a naturally wide or off-centre stem carrying one presents
+# to /mix-review as a contradiction with an intent nobody expressed. The cost is
+# the reverse case: a width DELIBERATELY held at unity, or a pan deliberately
+# left centred, is indistinguishable from an untouched one and is not listed.
+# That asymmetry is the right way round — the lens exists to surface
+# contradictions with real intent, and a fabricated declaration manufactures
+# them. Live shows pans as "16L" / "2R" / "C"; "0" and "0.0" cover a pan whose
+# display is a bare number.
+_IDENTITY_DISPLAYS: dict[str, frozenset[str]] = {
+    "width": frozenset({"100 %", "100%", "100.0 %", "100.0%", "100"}),
+    "position": frozenset({"C", "0", "0.0"}),
+}
 
 
-def _collect_declared_width_controls(
-    conn: "sqlite3.Connection", song_id: str,
-) -> list["DeclaredWidthControl"]:
-    """Lift dialled stereo-width device params into ``DeclaredWidthControl``.
+def _collect_declared_image_controls(
+    conn: sqlite3.Connection, song_id: str,
+) -> list[DeclaredImageControl]:
+    """Lift dialled stereo width and pan params into ``DeclaredImageControl``.
 
     Mirrors ``_collect_declared_sends``: the DB is keyed by UUID, captures by
     surface index, so the translation happens HERE and ``analyze_mix`` stays
@@ -343,34 +355,38 @@ def _collect_declared_width_controls(
     attaches the recognition-scope note to EVERY report, not just the zero case,
     so a partial list never reads as a complete one:
 
-    * Only names in :data:`_WIDTH_PARAMETER_NAMES` are recognised.
+    * Only names in ``IMAGE_CONTROLS`` are recognised, each on the axis and the
+      device kinds that table gives it (``image_control_axis``).
     * Only TOP-LEVEL devices on tracks and returns are walked —
       ``get_devices_for_track`` / ``get_devices_for_return`` do not recurse into a
       rack's nested chains, so a Utility inside an Instrument or Audio Effect Rack
       is invisible here. Widening this means a nested-chain walk; until then the
       honest claim is the narrow one.
-    * A control at unity (:data:`_UNITY_WIDTH_DISPLAYS`) is not a declaration —
-      see that constant for why presence in the DB is not evidence of intent.
+    * A control at its axis's identity value (:data:`_IDENTITY_DISPLAYS`) is not
+      a declaration — see that constant for why presence in the DB is not
+      evidence of intent.
     """
-    controls: list[DeclaredWidthControl] = []
+    controls: list[DeclaredImageControl] = []
 
-    def _collect(surface: "str | None", devices) -> None:
+    def _collect(surface: str | None, devices) -> None:
         if surface is None:
             return
         for device in devices:
             for param in Q.get_device_parameters(conn, device["id"]):
-                if param["name"] not in _WIDTH_PARAMETER_NAMES:
+                axis = image_control_axis(device["kind"], param["name"])
+                if axis is None:
                     continue
                 display = param["value_display"]
                 if display is None:
                     continue
-                if str(display).strip() in _UNITY_WIDTH_DISPLAYS:
+                if str(display).strip() in _IDENTITY_DISPLAYS[axis]:
                     continue
-                controls.append(DeclaredWidthControl(
+                controls.append(DeclaredImageControl(
                     surface_id=surface,
                     device_name=str(device["display_name"]),
                     parameter_name=str(param["name"]),
                     declared_display=str(display),
+                    axis=axis,
                 ))
 
     for track in Q.get_tracks_for_song(conn, song_id):
@@ -378,7 +394,7 @@ def _collect_declared_width_controls(
             _track_surface(conn, track["id"]),
             Q.get_devices_for_track(conn, track["id"]),
         )
-    # Returns too: a width control on a reverb/delay bus is an ordinary move, and
+    # Returns too: an image control on a reverb/delay bus is an ordinary move, and
     # collecting only tracks would make it INVISIBLE rather than skipped — a
     # silent drop, which reads to the caller as "nothing declared".
     for ret in Q.get_returns_for_song(conn, song_id):
@@ -390,8 +406,8 @@ def _collect_declared_width_controls(
 
 
 def _collect_declared_envelopes(
-    conn: "sqlite3.Connection", song_id: str,
-) -> list["DeclaredEnvelope"]:
+    conn: sqlite3.Connection, song_id: str,
+) -> list[DeclaredEnvelope]:
     """Lift DB automation envelopes into ``DeclaredEnvelope`` records for
     ``analyze_mix``, resolving each to the capture surface it's measured on.
 
@@ -417,7 +433,7 @@ def _collect_declared_envelopes(
     traversal across the segment before it, and windowing a ramp as a step is
     what made realized gestures read as unrealized.
     """
-    out: list["DeclaredEnvelope"] = []
+    out: list[DeclaredEnvelope] = []
     for env in Q.get_envelopes_for_song(conn, song_id):
         surface_id = _envelope_surface_id(conn, env)
         if surface_id is None:
@@ -448,8 +464,8 @@ def _collect_declared_envelopes(
 
 
 def _envelope_surface_id(
-    conn: "sqlite3.Connection", env: "sqlite3.Row",
-) -> "str | None":
+    conn: sqlite3.Connection, env: sqlite3.Row,
+) -> str | None:
     """Capture surface (``track:N`` / ``return:N``) an envelope is measured on,
     or None for kinds not verifiable from a captured surface."""
     kind = env["target_kind"]
@@ -472,7 +488,7 @@ def _envelope_surface_id(
     return None  # clip_cc / clip_pitch_bend / note_expression — not mix audio
 
 
-def _track_surface(conn: "sqlite3.Connection", track_id) -> "str | None":
+def _track_surface(conn: sqlite3.Connection, track_id) -> str | None:
     if not track_id:
         return None
     track = Q.get_track(conn, track_id)
@@ -481,7 +497,7 @@ def _track_surface(conn: "sqlite3.Connection", track_id) -> "str | None":
     return track_id_for_surface("track", int(track["track_index"]))
 
 
-def _return_surface(conn: "sqlite3.Connection", return_id) -> "str | None":
+def _return_surface(conn: sqlite3.Connection, return_id) -> str | None:
     if not return_id:
         return None
     ret = Q.get_return(conn, return_id)
@@ -491,7 +507,7 @@ def _return_surface(conn: "sqlite3.Connection", return_id) -> "str | None":
 
 
 def _collect_stem_gains(
-    conn: "sqlite3.Connection", song_id: str,
+    conn: sqlite3.Connection, song_id: str,
 ) -> dict[str, float]:
     """Per-track linear fader gain ({tracks.id: gain}) for mix-level masking.
 
@@ -517,7 +533,7 @@ def _collect_stem_gains(
 
 
 def _collect_master_fader_volume(
-    conn: "sqlite3.Connection", song_id: str,
+    conn: sqlite3.Connection, song_id: str,
 ) -> float | None:
     """The master track's normalized fader volume (0..1), for the report's
     DELIVERED (post-fader) true-peak.
@@ -536,8 +552,8 @@ def _collect_master_fader_volume(
 
 
 def _collect_sections(
-    conn: "sqlite3.Connection", song_id: str,
-) -> list["SectionWindow"]:
+    conn: sqlite3.Connection, song_id: str,
+) -> list[SectionWindow]:
     """Lift the song's ``sections`` table into beat-domain ``SectionWindow``
     records for ``analyze_mix``, using an already-open connection.
 
@@ -571,8 +587,8 @@ def _collect_sections(
 
 
 def _collect_declared_energy(
-    conn: "sqlite3.Connection", song_id: str,
-) -> list["SectionEnergy"]:
+    conn: sqlite3.Connection, song_id: str,
+) -> list[SectionEnergy]:
     """Lift the song's declared per-section ``energy`` (ARR-7M3D) into a list of
     ``SectionEnergy`` the energy-realization lens consumes, using an
     already-open connection.
@@ -603,9 +619,24 @@ def _collect_declared_energy(
     ]
 
 
+def _collect_genre(conn: sqlite3.Connection, song_id: str) -> str | None:
+    """The song's DECLARED genre (``songs.genre``), which selects the reference
+    curve ``analyze_mix`` compares the master's tonal balance against.
+
+    ``None`` when none is declared — ``analyze_mix`` then records a
+    ``reference_curve`` skip naming the genres that have curves. Read as
+    declared, never inferred: a genre the song did not claim would compare it
+    against a target nobody chose.
+    """
+    row = Q.get_song(conn, song_id)
+    if row is None:
+        return None
+    return row["genre"]
+
+
 def _collect_tempo_map(
-    conn: "sqlite3.Connection", song_id: str,
-) -> list["TempoSegment"]:
+    conn: sqlite3.Connection, song_id: str,
+) -> list[TempoSegment]:
     """Read the song's ``tempo_map`` and lift it into beat-domain
     ``TempoSegment`` records for ``analyze_mix``, using an already-open
     connection.
@@ -614,19 +645,19 @@ def _collect_tempo_map(
     song-absolute beat via ``_position_bar_to_beats`` (the same exact meter
     walk ``_collect_sections`` uses), giving ``analyze_mix`` the variable-tempo
     map it needs for accurate beat→sample windowing. Empty list when the song
-    has no tempo_map rows — ``analyze_mix`` then falls back to the constant-
-    tempo linear map (calibrated to the audio duration), so this is a safe
-    no-op, not a silent drop of required data.
+    has no tempo_map rows. For beat→sample windowing ``analyze_mix`` then falls
+    back to the constant-tempo linear map (calibrated to the audio duration),
+    which degrades gracefully. The capture-span lens does NOT: without tempo
+    evidence it declines outright, so an empty map is a recorded skip there,
+    not a no-op.
 
     Caveat: this feeds the analyzer the *declared* tempo_map. It assumes the
-    render honored it. Today the push layer materializes only the bar-1 tempo
-    (the non-bar-1-tempo gap — tracker ids ``TMP-7B3X`` / ``TMP-4J6Q`` /
-    ``TMP-5K1R``), so a song that
-    declares variable tempo currently renders at one tempo — for that song the
-    declared changes aren't in the audio and ``BeatSampleMap`` documents how
-    that can be less accurate than the linear fallback. Harmless for the
-    constant-tempo songs that are all push can render today (byte-identical),
-    and correct once variable-tempo rendering lands.
+    render honored it. Push materializes only the bar-1 tempo on the
+    arrangement (tracker #321); per-scene tempo (#259) affects session-view
+    scene launches only, never a render. So a song that declares variable
+    tempo renders at one tempo, the declared changes aren't in the audio, and
+    ``BeatSampleMap`` documents how that can be less accurate than the linear
+    fallback. Harmless for constant-tempo songs (byte-identical).
     """
     tempo_rows = Q.get_tempo_map(conn, song_id)
     ts_points = Q.get_time_signature_map(conn, song_id)
@@ -641,8 +672,8 @@ def _collect_tempo_map(
 
 
 def _collect_declared_speech(
-    conn: "sqlite3.Connection", song_id: str, speech_track: str,
-) -> "DeclaredSpeech":
+    conn: sqlite3.Connection, song_id: str, speech_track: str,
+) -> DeclaredSpeech:
     """Lift the named dialogue track and its audio placements into a
     ``DeclaredSpeech`` for ``analyze_mix``, using an already-open connection.
 
@@ -756,9 +787,10 @@ def analyze_handler(
         song_id = song["id"] if song is not None else None
         declared_sends = _collect_declared_sends(conn, song_id) if song_id else []
         declared_envelopes = _collect_declared_envelopes(conn, song_id) if song_id else []
-        declared_widths = _collect_declared_width_controls(conn, song_id) if song_id else []
+        declared_images = _collect_declared_image_controls(conn, song_id) if song_id else []
         sections = _collect_sections(conn, song_id) if song_id else []
         declared_energy = _collect_declared_energy(conn, song_id) if song_id else []
+        genre = _collect_genre(conn, song_id) if song_id else None
         tempo_map = _collect_tempo_map(conn, song_id) if song_id else []
         stem_gains = _collect_stem_gains(conn, song_id) if song_id else {}
         master_fader_volume = (
@@ -792,9 +824,12 @@ def analyze_handler(
     # A directory-local `*` would beat the root file's silence and quietly make
     # a tracked artifact class uncommittable.
     #
-    # `init_workspace.GITIGNORE_BLOCK` carries `**/analysis/`, which contradicts
-    # both. That conflict predates this branch and is the owner's to settle; it
-    # is named here rather than resolved by whichever writer ran last.
+    # `init_workspace.GITIGNORE_BLOCK` carries `**/analysis/`. That does not
+    # contradict the root `.gitignore`: they govern different trees. This repo
+    # tracks `examples/*/analysis/` as shipped documentation, while a scaffolded
+    # workspace keeps `analysis/` local and commits the runs a decision cites in
+    # `measurements/` (#455). docs/song-authoring-conventions.md → Filesystem
+    # layout states the split.
 
     # Heartbeat=running before analyze_mix — analyze_mix has no progress
     # callback (and the spec is not to plumb one in), so the pre/post writes
@@ -806,7 +841,7 @@ def analyze_handler(
             captures_path,
             declared_reverb_sends=declared_sends,
             declared_envelopes=declared_envelopes,
-            declared_width_controls=declared_widths,
+            declared_image_controls=declared_images,
             sections=sections,
             declared_energy=declared_energy,
             # The dialogue track and its turns, when the caller named one. The
@@ -870,6 +905,9 @@ def analyze_handler(
             # already fixed, because delivered_true_peak_dbtp never moved.
             master_fader_source="song_db",
             master_fader_verified=False,
+            # The song's declared genre selects the tonal-balance reference
+            # curve; None → a `reference_curve` skip, never a guessed genre.
+            genre=genre,
             compare_to=compare_to,
             analysis_dir=analysis_dir,
         )
@@ -1192,7 +1230,7 @@ def get_latest_report_handler(
 
 
 def _devices_with_nested(
-    conn: "sqlite3.Connection", devices, *, _depth: int = 0,
+    conn: sqlite3.Connection, devices, *, _depth: int = 0,
 ) -> list[dict[str, Any]]:
     """Flatten a device list, descending into nested rack chains (DEV-4X2N).
 
@@ -1248,7 +1286,7 @@ def _devices_with_nested(
     return out
 
 
-def _extract_song_structure(conn: "sqlite3.Connection", song_id: str) -> dict[str, Any]:
+def _extract_song_structure(conn: sqlite3.Connection, song_id: str) -> dict[str, Any]:
     """Assemble a raw structural dump of a song from the DB.
 
     This is the score-as-data tier the audio/compose analyzers can't see:

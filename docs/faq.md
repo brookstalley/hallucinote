@@ -157,7 +157,7 @@ Don't let a session improvise song work without the plugin — there's no bridge
 ## Live won't connect, or I get a "version mismatch."
 
 See [README troubleshooting](../README.md#troubleshooting).
-The two most common fixes: assign **Hallucinote** to a Control Surface slot in Live's Preferences, and after a `git pull` that touched `hallucinote_mcp/`, rerun `/hallucinote:ableton-mcp-install` then fully **quit and reopen Live** (a `/mcp` reconnect isn't enough — Live caches Control Surface modules at startup).
+The two most common fixes: assign **Hallucinote** to a Control Surface slot in Live's Preferences, and after a `git pull` that touched `hallucinote_mcp/`, run `/mcp` → reconnect, then `/hallucinote:ableton-mode-switch`, then fully **quit and reopen Live**. The reconnect comes first because the switch vendors from the running server, which still holds the old code until it is respawned; on its own it isn't enough, because Live caches Control Surface modules at startup.
 To diagnose install state, ask Claude to **run preflight** — the CLI lives inside the plugin's environment, so running `python -m hallucinote_mcp.cli preflight` from your own shell will usually just fail to import.
 
 ## How does Hallucinote find my song? It looked in the wrong place.

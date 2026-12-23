@@ -23,6 +23,7 @@ Canonical shapes:
   EnvelopeDict: {target_kind, target_*_id (one+), parameter_path?, breakpoints: [...]}
 """
 from __future__ import annotations
+
 from hallucinote.generators.output import (
     EnvelopeDict,
     GeneratorOutput,

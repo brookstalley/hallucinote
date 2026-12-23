@@ -27,10 +27,10 @@ import pytest
 
 from hallucinote.capture import (
     StaleSnapshotError,
-    count_request_replay_asserted_events,
-    utc_now_eventlike,
     compile_snapshot,
+    count_request_replay_asserted_events,
     replay_capture,
+    utc_now_eventlike,
 )
 from hallucinote.db import init_db, mutations as M, queries as Q
 from hallucinote.sync import pull, pull_cli

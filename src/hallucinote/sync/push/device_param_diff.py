@@ -27,7 +27,8 @@ sender) and DB reads, so it unit-tests with a fake ``read_fn`` + in-memory DB.
 from __future__ import annotations
 
 import sqlite3
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from hallucinote.db import queries as Q
 

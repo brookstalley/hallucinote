@@ -13,9 +13,7 @@ import sqlite3
 
 import pytest
 
-from hallucinote.db import init_db, mutations as M
-from hallucinote.db import events as E
-
+from hallucinote.db import events as E, init_db, mutations as M
 
 # Legacy pre-EVT-6H9R shape, verbatim from the old schema.sql. Used to
 # manufacture a legacy DB for the migration tests (raw DDL is the point here:

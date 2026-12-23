@@ -29,8 +29,8 @@ disagree about what a tile is or how a masker reaches into a neighbour.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Sequence
 
 import numpy as np
 

@@ -376,6 +376,20 @@ def test_cli_prunes_a_named_track_after_showing_what_goes(conn, capsys):
     assert Q.get_track(conn, bagpipes) is None
 
 
+def test_cli_migrates_a_db_from_an_older_release_before_pruning(conn, capsys):
+    song_id, bagpipes = _orphan_song(conn, "old")
+    conn.execute("ALTER TABLE devices DROP COLUMN audio_file")
+
+    code = prune_tracks_cli.main([
+        "--db", _db_path(conn), "--track", "Old Bagpipes", "--yes",
+    ])
+
+    assert code == 0, capsys.readouterr().err
+    assert Q.get_track(conn, bagpipes) is None
+    columns = {r["name"] for r in conn.execute("PRAGMA table_info(devices)")}
+    assert "audio_file" in columns
+
+
 def test_cli_dry_run_removes_nothing(conn, capsys):
     _song_id, bagpipes = _orphan_song(conn, "dry")
     db = _db_path(conn)

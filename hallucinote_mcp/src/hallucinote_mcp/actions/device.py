@@ -35,7 +35,6 @@ from __future__ import annotations
 from ..handlers import device as device_handlers
 from ..schema import Action, ParamSpec, node_addr_spec, register
 
-
 _VALUE_TYPES = ("continuous", "enum")
 _DETAIL = ("summary", "full")
 _PRESET_DIRECTIONS = ("next", "previous", "current")

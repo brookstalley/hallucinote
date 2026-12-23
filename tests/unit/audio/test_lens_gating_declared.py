@@ -133,3 +133,15 @@ def test_every_evidence_only_block_states_a_reason():
             f"{block!r} is declared evidence-only without a reason that says "
             f"why — a bare exemption is how a lens that should gate hides"
         )
+
+
+def test_the_image_control_pairing_never_gates():
+    """The image-control rows set a declared width or pan beside the measured
+    image and stop there. Wiring them to a finding would mean choosing how far
+    off-centre is "wrong", which is a taste threshold — the half of this lens
+    that waits on declared image intent. Moving the block into
+    FINDING_BEARING_BLOCKS is that decision, and it has to be made here."""
+    assert "image_realizations" in EVIDENCE_ONLY_BLOCKS
+    assert "image_realizations" not in FINDING_BEARING_BLOCKS
+    assert "image_realizations" not in _derive_findings_call_keywords()
+    assert "image_realizations" not in inspect.signature(_derive_findings).parameters

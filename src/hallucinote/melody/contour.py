@@ -23,7 +23,8 @@ Stdlib only; it reports, it never edits a note.
 from __future__ import annotations
 
 import statistics
-from typing import Literal, Sequence
+from collections.abc import Sequence
+from typing import Literal
 
 ContourShape = Literal[
     "ascending", "descending", "arch", "valley", "level", "insufficient-data"

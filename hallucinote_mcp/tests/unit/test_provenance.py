@@ -19,8 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from hallucinote.db import mutations as M
-from hallucinote.db import queries as Q
+from hallucinote.db import mutations as M, queries as Q
 from hallucinote.db.connection import init_db
 from hallucinote_mcp import provenance
 

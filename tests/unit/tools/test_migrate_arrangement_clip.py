@@ -26,7 +26,6 @@ import pytest
 
 from hallucinote.db import init_db, mutations as M
 
-
 _ROOT = Path(__file__).resolve().parents[3]
 _MIGRATE_PATH = _ROOT / "tools" / "migrate_arrangement_clip.py"
 

@@ -39,7 +39,12 @@ from hallucinote.spectral.resolution import (
     claim_precision,
     split_bands,
 )
-from hallucinote.spectral.types import MaskParams, Polarity, ResolutionReport, SpectralField
+from hallucinote.spectral.types import (
+    MaskParams,
+    Polarity,
+    ResolutionReport,
+    SpectralField,
+)
 
 # A field bin counts as reference energy when it lies within this many dB of
 # the field's loudest bin. Global, not per frame: a per-frame floor would read

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from hallucinote.generators import drums, bass, harmony
+from hallucinote.generators import bass, drums, harmony
 from hallucinote.generators.kit import Kit
 
 _KIT = Kit.gm_default()

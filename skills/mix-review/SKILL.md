@@ -1,6 +1,6 @@
 ---
 name: mix-review
-description: Holistic, intent-aware mix review for a song. Recalls the song's declared composer intent, reads the whole MixReport (render integrity: clipping / dropouts / clicks / phase and polarity / stem-sum reconciliation, then masking + bed buildup + loudness + attribution + reverb + stereo image / soundstage per band / mono compatibility + per-part timing/feel + cross-rhythm) per section, and interprets the measurements AGAINST intent — surfacing only the collisions that hurt the element meant to win each section, framed as a producer's question, never a verdict. The single read-side surface over all audio analyses; masking is its richest input. Learns revealed intent back as a markdown annotation so it never re-flags. Use after an analysis pass, or when the user asks "how's the mix?", "is anything masking the vocal?", "is the groove tight?", "will this survive mono?", "is that width control doing anything?", "is anything clipping?", "are there clicks or dropouts?", "is anything out of phase?", "where does each part sit in the stereo field?", "review the chorus", etc. Uses Max for Live (Live Suite, or the M4L add-on) — it reads rendered audio; without Max for Live use /compose-review (symbolic) instead.
+description: Holistic, intent-aware mix review for a song. Recalls the song's declared composer intent, reads the whole MixReport (render integrity: clipping / dropouts / clicks / phase and polarity / stem-sum reconciliation, then masking + bed buildup + loudness + attribution + reverb + stereo image / soundstage per band / mono compatibility + per-part timing/feel + cross-rhythm) per section, and interprets the measurements AGAINST intent — surfacing only the collisions that hurt the element meant to win each section, framed as a producer's question, never a verdict. The single read-side surface over all audio analyses; masking is its richest input. Learns revealed intent back as a markdown annotation so it never re-flags. Use after an analysis pass, or when the user asks "how's the mix?", "is anything masking the vocal?", "is the groove tight?", "will this survive mono?", "is that width control doing anything?", "did that pan land where the Utility says?", "is anything clipping?", "are there clicks or dropouts?", "is anything out of phase?", "where does each part sit in the stereo field?", "review the chorus", etc. Uses Max for Live (Live Suite, or the M4L add-on) — it reads rendered audio; without Max for Live use /compose-review (symbolic) instead.
 argument-hint: <song-slug> [section] [--focus masking|loudness|reverb|all]
 user-invocable: true
 disable-model-invocation: false
@@ -187,6 +187,13 @@ Per-surface, beside `timbre` and `stereo`:
   the top over a mono low end averages to something unremarkable). A hard-panned
   point source reads `position` ±1 with `width` 0 — that is correct, not a bug:
   any ordinary pan law keeps L and R perfectly correlated.
+  **Movement is read across sections, not inside one.** Each section's
+  `per_section[].stems[].imaging` carries the same `position` and `width`, so
+  "does the pad drift left across the break?" is answered by reading that
+  surface's `position` in section order: that list IS the trajectory. Nothing
+  finer than a section is measured, so a move that starts and returns inside one
+  section averages out. Authored MIXER pan moves are checked separately, on the
+  master, as `mixer_pan` rows in `automation_verifications`.
 
 For each section, you have:
 
@@ -201,6 +208,11 @@ For each section, you have:
   the **summed** bed. This catches *distributed*
   buildup a single pair misses ("Organ buried 0.98 in mud" = it's clear against
   any one part but drowned by everything together — the classic mud problem).
+- `masking_ceiling_hz` — the highest frequency the masking analysis measured (the
+  Bark grid's top edge: 15.5 kHz at 44.1/48 kHz). Every masking fraction and
+  `dominant_band` label covers only the span below it; true air above it is not
+  assessed, so never read a clean masking report as a clean top end. `null` when
+  masking did not run.
 - `timing` — per-part onset-vs-grid feel (the read-side counterpart to the
   `feel` generator). `mean_drift_beats` (< 0 pushed/ahead, > 0 dragged/behind),
   `drift_stdev_beats` (tightness — lower = machine-tight, higher = loose/human),
@@ -392,7 +404,7 @@ For each section, you have:
   choruses and the Alien Voice peaks at 2.66 in chorus 3 — its register jumped
   with the key change" is a producer question (cap the register? a couple of
   dB at 3–6 kHz?), not a verdict; a deliberately abrasive section is authorship.
-- `stereo` per surface + `width_realizations` — the image lens (STR-4C8N).
+- `stereo` per surface + `image_realizations` — the image lens.
   Per stem, `correlation` (Pearson L/R; `+1` is bit-exact mono OR any
   perfectly correlated pair — a level-imbalanced but correlated stem also reads
   `+1.0` while still losing mono level, so never narrate `+1` as "bit-exact
@@ -400,31 +412,73 @@ For each section, you have:
   **`mono_sum_loss_db`** — the level the surface LOSES summed to mono.
   **Quote the dB, never the correlation.** "-3.8 dB in mono" says what a listener
   on a phone speaker loses, in units a composer already thinks in; "-0.174" needs
-  a decoder ring. `width_realizations` pairs each DECLARED width control with what
-  the audio actually did — the one reading no other tool can produce, because it
-  needs the declaration and the render together.
-  Two failure shapes, both otherwise SILENT:
+  a decoder ring. `image_realizations` pairs each DECLARED image control with
+  what the audio actually did — the one reading no other tool can produce,
+  because it needs the declaration and the render together. Each row names its
+  `axis`: **`width`** (a Utility `Stereo Width`) or **`position`** (a Utility
+  `Balance`, an instrument's `Pan` / `Panorama`), and carries `declared_display`
+  verbatim beside the measured `position`, `width`, `correlation` and
+  `mono_sum_loss_db`. Read the measurement that matches the axis: the mono loss
+  for a width control, `position` for a pan. A `null` there is the OTHER axis's
+  lens not having run, never missing evidence for this one — a row whose own
+  reading is unmeasured is skipped with a reason instead.
+  **The rows carry no severity and no verdict, by design.** Whether an image is
+  right is the question you ask; the report only puts the two numbers together.
+  Failure shapes, all otherwise SILENT:
   **the no-op** — an above-unity declared width with a mono loss near zero, i.e.
   a control multiplying a side signal that isn't there (measured on
   `the-argument`: Drone declared 165 %, the most aggressive setting in the song,
-  measuring −0.23 dB, while Brass at 125 % measured −2.86 dB); and
-  **over-widening** — a large mono loss on an element that has to survive mono.
+  measuring −0.23 dB, while Brass at 125 % measured −2.86 dB);
+  **over-widening** — a large mono loss on an element that has to survive mono;
+  and **the misplaced pan** — a declared `50L` measuring `position` near 0, or a
+  surface panned somewhere its control does not say (the chain has a second
+  image control, or a stereo instrument carries its own spread). Frame each as a
+  question: "the Utility says 50L and the lead measures dead centre — is
+  something after it undoing the pan?"
   Gate exactly like masking: **surface only when it CONTRADICTS a declared
   intent.** Element-aware, never a global threshold — a pad at +0.2 correlation is
   fine, a kick at +0.2 is a problem, and a threshold that fires on both turns this
-  into a linter. The canonical case is a contradiction, not a number: a flanger
+  into a linter. The same goes for position: no offset from centre is wrong in
+  itself. The canonical case is a contradiction, not a number: a flanger
   added expressly to give a mono guitar chain stereo, with the guitars measuring
-  bit-exact mono. Two caveats to carry. Both metrics are BROADBAND, so a part wide
-  in the highs and mono in the lows averages to something unremarkable and neither
-  localises where the image lives. And **`width_realizations` is what was
-  RECOGNISED, not what was authored** — recognition is a closed set of exact
-  parameter names (currently `Stereo Width`) at a non-default value, on top-level
-  track and return devices, so a control under another name, inside a rack's
-  nested chain, or left at unity is simply absent from the list. The report says so
-  on EVERY analysis, in a `width_realization_scope` entry under `skipped_analyses`.
-  Never reassure a composer that a width control is fine because it isn't listed —
-  an absence means "not recognised", and reading it as "not authored" reproduces
-  the silent-no-op failure this lens exists to end, one layer up.
+  bit-exact mono. Three caveats to carry. `stereo` is BROADBAND, so a part wide
+  in the highs and mono in the lows averages to something unremarkable — read
+  `imaging.bands` for where the width lives. A track's **mixer** pan is not here
+  at all: it is post-fader and the stems are captured pre-fader, so a stem's
+  `position` reflects only the pan authored INSIDE its device chain. And
+  **`image_realizations` is what was RECOGNISED, not what was authored** —
+  recognition is a closed set of exact parameter names per axis at a
+  non-identity value (not unity width, not centre pan), on top-level track and
+  return devices, so a control under another name, inside a rack's nested chain,
+  or left at identity is simply absent from the list. That includes a pan dialled
+  to centre: a "declared centre, measured hard left" pair cannot appear, because
+  a centred control is indistinguishable in the DB from an untouched one. The
+  report states the recognised names on EVERY analysis, in an
+  `image_realization_scope` entry under `skipped_analyses`. Never reassure a
+  composer that an image control is fine because it isn't listed — an absence
+  means "not recognised", and reading it as "not authored" reproduces the
+  silent-no-op failure this lens exists to end, one layer up.
+- `reference_curve_delta` — the master's tonal balance against the median of
+  professionally-mixed tracks in the song's DECLARED genre (`songs.genre`, set
+  with `set_song_genre`). One row per Bark band up to `ceiling_hz` (15.5 kHz;
+  nothing above it is measured on either side). Every dB is a band's **share of
+  its own spectrum's total**, so `delta_db` compares balance, never level: a
+  quiet mix with the genre's balance reads 0 dB everywhere, and loudness stays
+  the loudness lens's question. Read `delta_db` against the genre's own spread,
+  `reference_p25_db`..`reference_p75_db` — a band whose `measured_db` sits inside
+  that range is inside what the genre's tracks themselves do; one well outside it
+  is worth a question. Look for SHAPES across adjacent bands (a low end +3 dB over
+  four bands, a 2–4 kHz dip) rather than one band's number, and quote the band in
+  Hz: "the master carries about 3 dB more of its energy below 200 Hz than the
+  rock median, well past the median track's spread — is that weight the point?"
+  **No verdict and no finding, by design** — a mix that departs from its genre's
+  average may be doing it on purpose, and a genre median is era- and
+  corpus-relative (`n_tracks` and the curve's manifest say what it was built
+  from). A `null` `measured_db` is a band with no energy at all. When the field
+  is `null`, the `reference_curve` entry in `skipped_analyses` says why and lists
+  `available_genres`: no genre declared, none shipped for the declared one (a
+  nearer genre is never substituted), or no curves generated yet. Offer to
+  declare a genre only when the composer names one; never pick it for them.
 
 Timing caveats to carry (don't over-claim): drift is measured against a
 constant-tempo grid and a swung part reads as small drift on the fine grid
@@ -559,7 +613,15 @@ Live before re-rendering (fixes land DB-first through mutators; `db_seq`
 asserts, not verifies, that Live matched the DB — a mutate→render without the
 push mislabels the report's own audio), then re-render + re-analyze with
 `compare_to=<db_seq of the before-report>` — each report carries its `db_seq`
-(the audit-log state its capture reflects). The new report's
+(the audit-log state its capture reflects). **Both reports must share a
+`schema_version`**, and the analysis refuses the baseline outright when they do
+not. A report written before version `"2"` (which replaced `width_realizations`
+with `image_realizations`) cannot be a baseline for a new one. When that
+refusal comes back, say so plainly: the old report is still a valid record of
+its own render but cannot be compared against. Re-render and re-analyze the
+BEFORE state on current code if the A/B matters, or compare by reading the two
+reports side by side, without the significance flags. Never edit a report's
+`schema_version` to force a diff. The new report's
 `compare_to` field lists per-surface deltas with significance flags, in THREE
 families — **loudness**, **timbre** (centroid / flatness / rolloff /
 `sharpness_acum`) and **stereo** (`correlation`, `mono_sum_loss_db`) — plus

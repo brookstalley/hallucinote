@@ -308,10 +308,10 @@ def test_planner_cue_list_pull_validates_against_dispatcher(conn):
     Pipe the pull plan through the actual dispatcher against a fake context
     and confirm the shape is accepted end-to-end.
     """
+    from hallucinote.sync import pull
     from hallucinote_mcp.dispatcher import dispatch
     from hallucinote_mcp.testing import isolated_actions
     from hallucinote_mcp.wire import Request
-    from hallucinote.sync import pull
 
     sid = M.create_song(conn, name="m5-cue-shape", title="M-5 cue shape")
     sess = M.create_ableton_session(conn, song_id=sid, name="test")

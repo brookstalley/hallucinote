@@ -9,22 +9,6 @@ chunk land its actions without touching the others.
 """
 from __future__ import annotations
 
-# Each import below triggers the module's ``schema.register(...)`` calls as a
-# side effect. Order doesn't matter — actions only depend on the schema types,
-# not on each other.
-from . import session as session  # noqa: F401
-from . import track as track  # noqa: F401
-from . import return_ as return_  # noqa: F401
-from . import clip as clip  # noqa: F401
-from . import note as note  # noqa: F401
-from . import device as device  # noqa: F401
-from . import automation as automation  # noqa: F401
-from . import arrangement as arrangement  # noqa: F401
-from . import scene as scene  # noqa: F401
-from . import browser as browser  # noqa: F401
-from . import render as render  # noqa: F401
-from . import probe as probe  # noqa: F401
-
 # Server-side-only actions (ableton_analysis) live OUTSIDE actions/ + handlers/
 # so they stay out of the version fingerprint (MCP-7F2K) — see the
 # hallucinote_mcp.server_side package. Importing it here preserves the
@@ -32,6 +16,23 @@ from . import probe as probe  # noqa: F401
 # create_server and the isolated_actions test helper rely on.
 from .. import server_side as server_side  # noqa: F401
 
+# Each import below triggers the module's ``schema.register(...)`` calls as a
+# side effect. Order doesn't matter — actions only depend on the schema types,
+# not on each other.
+from . import (
+    arrangement as arrangement,  # noqa: F401
+    automation as automation,  # noqa: F401
+    browser as browser,  # noqa: F401
+    clip as clip,  # noqa: F401
+    device as device,  # noqa: F401
+    note as note,  # noqa: F401
+    probe as probe,  # noqa: F401
+    render as render,  # noqa: F401
+    return_ as return_,  # noqa: F401
+    scene as scene,  # noqa: F401
+    session as session,  # noqa: F401
+    track as track,  # noqa: F401
+)
 
 __all__ = [
     "session", "track", "return_", "clip", "note",

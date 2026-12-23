@@ -17,7 +17,6 @@ from __future__ import annotations
 from ..handlers import session as session_handlers
 from ..schema import Action, LiveOp, ParamSpec, register
 
-
 # ---------------------------------------------------------------------------
 # Help (metadata-only; the dispatcher generates the menu from this registry)
 # ---------------------------------------------------------------------------

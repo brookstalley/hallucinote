@@ -43,7 +43,18 @@ if TYPE_CHECKING:  # the lens modules import stereo.py, which imports this
     from .phase import PhaseRelation
     from .reconcile import SumReconciliation
 
-SCHEMA_VERSION = "1"
+# A bump makes every earlier report un-diffable: `compare.ensure_comparable`
+# refuses a baseline whose version differs. What each version adds over the
+# last, so a reader holding an old report knows what it cannot contain:
+#   "2"  `width_realizations` became `image_realizations`, one row per declared
+#        image control on either axis (width or position), carrying the
+#        measured `position` and `width` beside `correlation` and
+#        `mono_sum_loss_db`; and each section gained `masking_ceiling_hz`.
+#        Additive in the same version: `reference_curve_delta`, the master's
+#        per-Bark-band tonal balance against a shipped genre reference curve
+#        (null, with a `reference_curve` skip entry, when the song declares no
+#        genre or no curve ships for it).
+SCHEMA_VERSION = "2"
 
 
 def _finite_or_none(x: float | None) -> float | None:
@@ -64,9 +75,13 @@ def _finite_or_none(x: float | None) -> float | None:
 
 SurfaceKind = Literal["track", "return", "master"]
 Severity = Literal["info", "warning", "blocking"]
+# The two axes of a stereo image a device control can set: how wide the surface
+# is, and where across the field it sits.
+ImageAxis = Literal["width", "position"]
 
 _VALID_SURFACE_KINDS = ("track", "return", "master")
 _VALID_SEVERITIES = ("info", "warning", "blocking")
+IMAGE_AXES: tuple[ImageAxis, ...] = ("width", "position")
 
 
 @dataclass(frozen=True)
@@ -145,32 +160,61 @@ class StereoMetrics:
 
 
 @dataclass(frozen=True)
-class WidthRealization:
-    """A declared width control beside what the audio actually did (STR-4C8N).
+class ImageControlRealization:
+    """A declared stereo-image control beside what the audio actually did.
+
+    One row per recognised control on either image axis — ``width`` (a Utility's
+    ``Stereo Width``) or ``position`` (a Utility's ``Balance``, an instrument's
+    ``Pan``). One structure rather than one per axis, because both axes describe
+    the same image of the same surface and a second structure would have to
+    agree with the first about it.
 
     Neutral evidence, deliberately with NO severity and NO verdict — the same
     stance as ``masking``. A width control doing nothing may be an oversight or
-    may be a part that simply has no side content to widen; a large mono loss may
-    be exactly the image the composer wanted. Only the reader knows, so
+    may be a part with no side content to widen; a surface sitting off-centre
+    may be a pan bug or the image the composer wanted. Only the reader knows, so
     ``/mix-review`` grades this against declared intent and this row does not.
+    Adding a threshold or a severity here would turn a measurement into a taste
+    judgement, which is the half of this lens that waits on declared intent.
 
     The pairing is the point: a declared value with no measured effect is the
     silent failure nothing else in the toolchain can see, because catching it
     needs BOTH the declaration and the rendered audio.
 
-      ``declared_display``    the control's value as authored ("165 %").
+      ``axis``                which half of the image the control sets.
+      ``declared_display``    the control's value as authored ("165 %", "50L").
+      ``position``            where the surface measured, ``-1`` hard left ..
+                              ``+1`` hard right. The reading to set beside a
+                              declared pan.
+      ``width``               ``0`` mono .. ``1`` decorrelated.
       ``mono_sum_loss_db``    what the surface loses summed to mono. Near ``0``
                               against an above-unity declared width is the
                               no-op signature.
       ``correlation``         the L/R correlation behind that loss.
+
+    The four measured fields are ``None`` when the lens that produces them did
+    not run on this surface: ``position`` and ``width`` come from ``imaging``,
+    the other two from ``stereo``. A row is only emitted when the reading its
+    own axis needs was measured — a position control without ``imaging`` is
+    skipped with a reason instead — so a ``None`` here is always the OTHER
+    axis's reading.
     """
     surface_id: str
     surface_name: str
     device_name: str
     parameter_name: str
+    axis: ImageAxis
     declared_display: str
-    correlation: float
-    mono_sum_loss_db: float
+    correlation: float | None
+    mono_sum_loss_db: float | None
+    position: float | None
+    width: float | None
+
+    def __post_init__(self) -> None:
+        if self.axis not in IMAGE_AXES:
+            raise ValueError(
+                f"axis={self.axis!r} must be one of {IMAGE_AXES}"
+            )
 
 
 @dataclass(frozen=True)
@@ -183,16 +227,16 @@ class StemMetrics:
     # Standing timbre descriptors (AUD-8T3K). Optional + default ``None`` so
     # hand-built fixtures and pre-timbre baselines stay valid (AUD-2N6K
     # optional-field pattern); ``analyze_mix`` always populates it.
-    timbre: "TimbreMetrics | None" = None
+    timbre: TimbreMetrics | None = None
     # Standing stereo descriptors (STR-4C8N). Same optional-field pattern, same
     # reason: pre-stereo baselines and hand-built fixtures stay valid.
-    stereo: "StereoMetrics | None" = None
+    stereo: StereoMetrics | None = None
     # Where this surface sits across the stage and where its width lives, per
     # band. Sibling to `stereo` rather than a replacement: `stereo` is the
     # broadband correlation and mono-sum loss, and its own docstring names the
     # case it cannot see — a comb filter in the top over a mono low end averages
     # to something unremarkable. Same optional-field pattern as the two above.
-    imaging: "ImagingMetrics | None" = None
+    imaging: ImagingMetrics | None = None
 
     def __post_init__(self) -> None:
         if self.surface_kind not in _VALID_SURFACE_KINDS:
@@ -339,8 +383,11 @@ class MaskingPair:
     masker's spread excitation exceeds the maskee's own band power — i.e. where
     the masker likely renders the maskee inaudible. ``dominant_band`` is the
     musical-region label (``sub`` / ``lows`` / ``mud`` / ``body`` / ``presence``
-    / ``brilliance`` / ``air``) carrying the most masked energy;
-    ``dominant_region_hz`` is the precise Bark-band Hz edges under it.
+    / ``brilliance`` / ``air``) carrying the most masked energy, with the span
+    it covers as measured — its upper bound is clipped to the analysis ceiling
+    (``SectionMetrics.masking_ceiling_hz``), so ``air`` reads ``air (8k-15.5k)``
+    at 44.1/48 kHz; ``dominant_region_hz`` is the precise Bark-band Hz edges
+    under it.
 
     This is NEUTRAL EVIDENCE, not a judgement — masking is the mechanism of
     foregrounding, not a defect. Whether a given pair is a problem depends on
@@ -729,6 +776,12 @@ class SectionMetrics:
     # bed. Neutral evidence — the interpreter grades it against intent.
     masking: list[MaskingPair] = field(default_factory=list)
     bed_masking: list[BedMasking] = field(default_factory=list)
+    # The highest frequency the masking analysis measured (Hz), read from the
+    # Bark grid (``BarkMap.ceiling_hz``): energy above it is dropped, so every
+    # ``masking`` / ``bed_masking`` fraction is about the span below it. A
+    # comparison against an external reference must stop here too. ``None``
+    # when masking analysis did not run for this section.
+    masking_ceiling_hz: float | None = None
     # Per-part onset-vs-grid timing feel (one entry per transient-rich stem
     # above the confidence floor), populated only when timing analysis is
     # enabled. The read-side counterpart to the `feel` generator. Neutral
@@ -841,6 +894,50 @@ class EnergyRealization:
     skipped: list[str]
 
 
+@dataclass(frozen=True)
+class ReferenceBandDelta:
+    """One Bark band of the master's long-term spectrum against a genre curve.
+
+    Every dB value is relative to its OWN spectrum's band-summed total (0 dB =
+    the whole spectrum), so ``delta_db`` compares shares of energy, never
+    levels: a quiet mix with the genre's balance reads 0 dB everywhere.
+    ``reference_p25_db`` / ``reference_p75_db`` are the quartiles of the tracks
+    behind the median, on the same footing — a delta that stays inside them is
+    inside the genre's own spread. ``measured_db`` is ``-inf`` (JSON ``null``)
+    for a band with no measured energy at all.
+    """
+    lower_hz: float
+    upper_hz: float
+    measured_db: float
+    reference_db: float
+    delta_db: float
+    reference_p25_db: float
+    reference_p75_db: float
+
+
+@dataclass(frozen=True)
+class ReferenceCurveDelta:
+    """The master's tonal balance against the declared genre's reference curve.
+
+    Present only when the song declares a genre with a shipped curve; otherwise
+    the report carries ``null`` and a ``reference_curve`` skip entry naming the
+    declared genre and the available ones — never a zero-filled delta, never a
+    guessed genre. ``ceiling_hz`` is the top of the grid: nothing above it was
+    measured on either side, because above it an MP3-sourced reference measures
+    the encoder's lowpass rather than the music.
+
+    Neutral evidence. No finding kind derives from it and no verdict rides on
+    it; ``/mix-review`` reads it against the song's intent.
+    """
+    genre: str
+    reference_label: str
+    n_tracks: int
+    ceiling_hz: float
+    normalisation: str
+    curve_code_version: str
+    bands: tuple[ReferenceBandDelta, ...]
+
+
 # Which MixReport block feeds a Finding, and which is evidence a reader
 # interprets. Every measurement block on MixReport must appear in exactly one
 # of these two maps — `test_every_lens_block_declares_whether_it_gates` fails
@@ -880,15 +977,21 @@ EVIDENCE_ONLY_BLOCKS: dict[str, str] = {
         "per-return measurements; the judgements drawn from them belong to the "
         "reverb and phase lenses, which do gate and take these as input"
     ),
-    "width_realizations": (
-        "an INTENT lens — it ranks declared stereo width against the rendered "
-        "width, which is an aesthetic judgement; its own recognition limits "
-        "ride in skipped_analyses so an absence is never read as a verdict"
+    "image_realizations": (
+        "an INTENT lens — it sets each declared width or pan control beside "
+        "the rendered image, and whether that image is right is an aesthetic "
+        "judgement; its own recognition limits ride in skipped_analyses so an "
+        "absence is never read as a verdict"
     ),
     "energy_realization": (
         "an INTENT lens — declared per-section intensity ranked against "
         "rendered LUFS-S and onset density; a low correlation is a "
         "conversation about the arrangement, never a build failure"
+    ),
+    "reference_curve_delta": (
+        "an INTENT lens — the master's band shares against a genre median; a "
+        "mix that departs from its genre's average may be doing so on purpose, "
+        "so the delta is evidence for the reader and never a verdict"
     ),
 }
 
@@ -973,10 +1076,10 @@ class MixReport:
     overshoots: list[MasterOvershoot] = field(default_factory=list)
     reverb_verifications: list[ReverbVerification] = field(default_factory=list)
     automation_verifications: list[EnvelopeVerification] = field(default_factory=list)
-    # Declared width controls beside their measured effect (STR-4C8N). Empty
-    # with a skipped_analyses entry when the song declares none — never
+    # Declared image controls (width and position) beside their measured effect.
+    # Empty with a skipped_analyses entry when none is recognised — never
     # silently absent.
-    width_realizations: list[WidthRealization] = field(default_factory=list)
+    image_realizations: list[ImageControlRealization] = field(default_factory=list)
     per_section: list[SectionMetrics] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
     skipped_analyses: list[dict[str, Any]] = field(default_factory=list)
@@ -984,7 +1087,11 @@ class MixReport:
     # fewer than 2 energy-declared sections remain after exclusions (Spearman
     # needs >= 2 ranks) — recorded with a skipped_analyses entry, never a
     # fabricated ρ. A ruler: ranked intensity vs intent + inversions, no verdict.
-    energy_realization: "EnergyRealization | None" = None
+    energy_realization: EnergyRealization | None = None
+    # Master tonal balance against the declared genre's shipped reference curve.
+    # None when the song declares no genre, no curve ships for it, or the master
+    # could not be compared — with a `reference_curve` skip entry saying which.
+    reference_curve_delta: ReferenceCurveDelta | None = None
     # Capture-length audit, BOTH questions, serialized by AlignmentReport alone:
     # `method`/`common_length`/`max_drift_*`/`surfaces` are the per-surface trim
     # applied before analysis so the correction is visible, not silent
@@ -1004,20 +1111,20 @@ class MixReport:
     # an onset to the timing lens, a dropout reads as a dynamics move, so these
     # rows are the precondition for believing the numbers beside them. Empty
     # when the pass did not run — never silently absent.
-    integrity: list["SurfaceIntegrity"] = field(default_factory=list)
+    integrity: list[SurfaceIntegrity] = field(default_factory=list)
     # Pairwise phase relationships between surfaces. The only lens that sees two
     # surfaces destroying each other: `stereo` measures L/R within one surface
     # and masking measures magnitude overlap, so a kick and a sub cancelling, a
     # polarity-flipped stem, or an uncompensated plugin delay are invisible to
     # both. Read `lag_samples` together with `lag_correlation` — a lag with low
     # confidence is two parts sharing a downbeat, not a device delay.
-    phase_relations: list["PhaseRelation"] = field(default_factory=list)
+    phase_relations: list[PhaseRelation] = field(default_factory=list)
     # Do the captured stems, summed, reconstruct the captured master? The one
     # check that validates the capture SET rather than its members: every other
     # lens analyses the surfaces it was handed, and none asks whether that set
     # was complete. A residual is diagnostic evidence, not a verdict — a
     # nonlinear master chain produces one legitimately.
-    sum_reconciliation: "SumReconciliation | None" = None
+    sum_reconciliation: SumReconciliation | None = None
     compare_to: dict[str, Any] | None = None
     # Song audit-log seq the analyzed capture reflects (copied from
     # manifest.db_seq — AUD-4W7K). The key ``compare.resolve_baseline``
@@ -1109,17 +1216,20 @@ class MixReport:
             "automation_verifications": [
                 _envelope_to_dict(e) for e in self.automation_verifications
             ],
-            "width_realizations": [
+            "image_realizations": [
                 {
                     "surface_id": w.surface_id,
                     "surface_name": w.surface_name,
                     "device_name": w.device_name,
                     "parameter_name": w.parameter_name,
+                    "axis": w.axis,
                     "declared_display": w.declared_display,
+                    "position": _finite_or_none(w.position),
+                    "width": _finite_or_none(w.width),
                     "correlation": _finite_or_none(w.correlation),
                     "mono_sum_loss_db": _finite_or_none(w.mono_sum_loss_db),
                 }
-                for w in self.width_realizations
+                for w in self.image_realizations
             ],
             "per_section": [
                 _section_to_dict(s, surface_names) for s in self.per_section
@@ -1129,6 +1239,11 @@ class MixReport:
             "energy_realization": (
                 _energy_realization_to_dict(self.energy_realization)
                 if self.energy_realization is not None
+                else None
+            ),
+            "reference_curve_delta": (
+                _reference_delta_to_dict(self.reference_curve_delta)
+                if self.reference_curve_delta is not None
                 else None
             ),
             "alignment": self.alignment,
@@ -1141,6 +1256,29 @@ class MixReport:
             ),
             "compare_to": self.compare_to,
         }
+
+
+def _reference_delta_to_dict(d: ReferenceCurveDelta) -> dict[str, Any]:
+    return {
+        "genre": d.genre,
+        "reference_label": d.reference_label,
+        "n_tracks": d.n_tracks,
+        "ceiling_hz": d.ceiling_hz,
+        "normalisation": d.normalisation,
+        "curve_code_version": d.curve_code_version,
+        "bands": [
+            {
+                "lower_hz": b.lower_hz,
+                "upper_hz": b.upper_hz,
+                "measured_db": _finite_or_none(b.measured_db),
+                "reference_db": _finite_or_none(b.reference_db),
+                "delta_db": _finite_or_none(b.delta_db),
+                "reference_p25_db": _finite_or_none(b.reference_p25_db),
+                "reference_p75_db": _finite_or_none(b.reference_p75_db),
+            }
+            for b in d.bands
+        ],
+    }
 
 
 def _stem_to_dict(s: StemMetrics) -> dict[str, Any]:
@@ -1205,7 +1343,7 @@ def _stem_to_dict(s: StemMetrics) -> dict[str, Any]:
     }
 
 
-def _integrity_to_dict(i: "SurfaceIntegrity") -> dict[str, Any]:
+def _integrity_to_dict(i: SurfaceIntegrity) -> dict[str, Any]:
     """Serialize one surface's render-integrity row.
 
     Event lists are capped upstream and the cap is recorded in ``checks_skipped``
@@ -1249,7 +1387,7 @@ def _integrity_to_dict(i: "SurfaceIntegrity") -> dict[str, Any]:
     }
 
 
-def _phase_to_dict(p: "PhaseRelation") -> dict[str, Any]:
+def _phase_to_dict(p: PhaseRelation) -> dict[str, Any]:
     """Serialize one pairwise phase relationship.
 
     ``lag_samples`` is meaningless without ``lag_correlation`` beside it — a
@@ -1273,7 +1411,7 @@ def _phase_to_dict(p: "PhaseRelation") -> dict[str, Any]:
     }
 
 
-def _reconciliation_to_dict(r: "SumReconciliation") -> dict[str, Any]:
+def _reconciliation_to_dict(r: SumReconciliation) -> dict[str, Any]:
     """Serialize the stem-sum-vs-master reconciliation.
 
     Band residuals share the broadband gain match, so a discrepancy large enough
@@ -1318,6 +1456,7 @@ def _section_to_dict(
         "bed_masking": [
             _bed_masking_to_dict(b, surface_names) for b in s.bed_masking
         ],
+        "masking_ceiling_hz": s.masking_ceiling_hz,
         "timing": [_part_timing_to_dict(t) for t in s.timing],
         "cross_rhythm": [_part_cross_rhythm_to_dict(c) for c in s.cross_rhythm],
         "phasing": [_phasing_to_dict(p) for p in s.phasing],
@@ -1530,11 +1669,11 @@ def _finding_to_dict(f: Finding) -> dict[str, Any]:
     }
 
 
-def _section_energy_to_dict(s: "SectionEnergy") -> dict[str, Any]:
+def _section_energy_to_dict(s: SectionEnergy) -> dict[str, Any]:
     return {"start_beat": s.start_beat, "name": s.name, "energy": s.energy}
 
 
-def _energy_inversion_to_dict(i: "EnergyInversion") -> dict[str, Any]:
+def _energy_inversion_to_dict(i: EnergyInversion) -> dict[str, Any]:
     return {
         "higher_energy_start_beat": i.higher_energy_start_beat,
         "higher_energy_section": i.higher_energy_section,
@@ -1548,7 +1687,7 @@ def _energy_inversion_to_dict(i: "EnergyInversion") -> dict[str, Any]:
     }
 
 
-def _energy_realization_to_dict(e: "EnergyRealization") -> dict[str, Any]:
+def _energy_realization_to_dict(e: EnergyRealization) -> dict[str, Any]:
     """Serialize the energy-realization read. ``correlate_rho`` values are
     ``None``-or-finite by construction (the lens records ``None`` for an
     undefined ρ, never ``nan``) — emitted as JSON ``null``, never ``NaN``."""

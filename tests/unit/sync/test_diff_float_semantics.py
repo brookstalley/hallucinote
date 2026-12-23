@@ -37,7 +37,6 @@ from hallucinote.sync.pull._core import (
 )
 from hallucinote.sync.push.device_param_diff import _floats_equal
 
-
 # Representative magnitudes by CHANNEL. The invariant must be checked matcher-
 # by-matcher against the value domain that matcher actually sees:
 #

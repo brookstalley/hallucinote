@@ -27,11 +27,12 @@ import importlib.metadata
 import json
 import os
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from functools import lru_cache
+from functools import cache
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
 
 import numpy as np
 import soundfile as sf
@@ -59,7 +60,7 @@ _SLUG_JUNK_RE = re.compile(r"[^a-z0-9]+")
 _SLUG_MAX = 60
 
 
-@lru_cache(maxsize=None)
+@cache
 def backend_version(backend: str = BACKEND) -> str:
     """The installed version of the backend that will render, read once per process."""
     try:

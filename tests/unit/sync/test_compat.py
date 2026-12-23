@@ -18,7 +18,6 @@ import pytest
 from hallucinote.db import connect, init_db, mutations as M
 from hallucinote.sync import compat as C
 
-
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
@@ -760,8 +759,8 @@ def test_name_matches_matches_mcp_side():
     package, so they can't share one function); divergence would let an
     offline-authored preset_query resolve differently than push does.
     """
-    from hallucinote_mcp.handlers.browser import _name_matches as mcp_match
     from hallucinote.preset_query import name_matches as domain_match
+    from hallucinote_mcp.handlers.browser import _name_matches as mcp_match
 
     cases = [
         ("Kit-Core 909", "909", "substring", False),
@@ -798,8 +797,8 @@ def test_resolve_query_matches_mcp_resolver_over_shared_fixture():
     """
     import types
 
-    from hallucinote_mcp.handlers.device import _resolve_preset_query
     from hallucinote.preset_query import resolve_query
+    from hallucinote_mcp.handlers.device import _resolve_preset_query
 
     def N(name, *, loadable=False, uri=None, children=()):
         return types.SimpleNamespace(
@@ -882,8 +881,8 @@ def test_browser_walk_depth_matches_mcp_side():
     a loadable that push would find. preset_query.MIN_WALK_DEPTH is the
     contract the cache writer honors; pin it >= the MCP depth.
     """
-    from hallucinote_mcp.handlers.device import _BROWSER_WALK_DEPTH
     from hallucinote.preset_query import MIN_WALK_DEPTH
+    from hallucinote_mcp.handlers.device import _BROWSER_WALK_DEPTH
     assert MIN_WALK_DEPTH >= _BROWSER_WALK_DEPTH, (
         f"preset_query.MIN_WALK_DEPTH ({MIN_WALK_DEPTH}) is shallower than the "
         f"MCP resolver's _BROWSER_WALK_DEPTH ({_BROWSER_WALK_DEPTH}); an "

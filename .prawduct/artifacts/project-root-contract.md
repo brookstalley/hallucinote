@@ -144,8 +144,9 @@ resolved with this precedence — first hit wins:
 refuse-inside-a-workspace guard needs.
 
 Any caller enumerating songs (rather than resolving one) must mirror this precedence as
-far as a slug-less question can — `captures_cli.discover_song_slugs()` passes
-`descend=True` for exactly that reason. It cannot mirror steps 4–5's *holder* test, which
+far as a slug-less question can — `workspace.enumerate_song_slugs()`, the one enumerator
+both `hallucinote captures` and `hallucinote evidence` call, passes `descend=True` for
+exactly that reason. It cannot mirror steps 4–5's *holder* test, which
 is slug-keyed by construction; the divergence is bounded to the sibling rung and is
 recorded in that function's docstring. A per-slug resolver and an enumerator that
 disagree about where songs live is the shape of the next silent bug.

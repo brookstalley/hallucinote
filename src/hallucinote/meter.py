@@ -26,8 +26,9 @@ only on one with an explicit bar-1 point.
 """
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import Any, Iterable, Sequence
+from typing import Any
 
 # The meter assumed by a song that has declared none.
 DEFAULT_NUMERATOR = 4
@@ -39,8 +40,22 @@ DEFAULT_DENOMINATOR = 4
 # floating-point error and nothing else. Widening it to a musical value (a
 # sixty-fourth at 120bpm is ~0.06 beats) would change what the melody lens
 # grades as strong — a decision to take deliberately, not a constant to nudge.
-# It is the default of `BarGrid.is_strong_beat`, which is the only reader.
+# It is the default of `is_strong_offset`, the one statement of the rule.
 STRONG_BEAT_TOLERANCE = 1e-6
+
+
+def is_strong_offset(
+    offset: float, bar_length: float, *, tolerance: float = STRONG_BEAT_TOLERANCE
+) -> bool:
+    """Does an onset ``offset`` beats into a bar of ``bar_length`` beats land on
+    that bar's downbeat or midpoint (or the next downbeat, for float noise at the
+    bar's end)? The one statement of the strong-beat rule: every reader that has
+    already placed a note in its bar asks this rather than restating it."""
+    return (
+        abs(offset) <= tolerance
+        or abs(offset - bar_length / 2.0) <= tolerance
+        or abs(offset - bar_length) <= tolerance
+    )
 
 # Float slack when deciding which bar a beat falls in. A beat sitting exactly on
 # a bar line belongs to the bar it opens, not the one it closes, and binary
@@ -144,7 +159,7 @@ class BarGrid:
             )
 
     @classmethod
-    def uniform(cls, per_bar: float, length_beats: float) -> "BarGrid":
+    def uniform(cls, per_bar: float, length_beats: float) -> BarGrid:
         """The single-meter grid — what a ``beats_per_bar`` scalar meant."""
         if per_bar <= 0:
             raise ValueError(f"beats per bar must be > 0, got {per_bar}")
@@ -198,12 +213,9 @@ class BarGrid:
         halfway point — read against the bar the note is actually in, so a 7/4
         bar's midpoint is beat 3.5 of that bar and not the song's beat 2.
         """
-        length = self.beats_per_bar_at(beat)
-        offset = self.offset_in_bar(beat)
-        return (
-            abs(offset) <= tolerance
-            or abs(offset - length / 2.0) <= tolerance
-            or abs(offset - length) <= tolerance
+        return is_strong_offset(
+            self.offset_in_bar(beat), self.beats_per_bar_at(beat),
+            tolerance=tolerance,
         )
 
 
@@ -230,7 +242,7 @@ class MeterMap:
     # -- construction ------------------------------------------------------
 
     @classmethod
-    def uniform(cls, per_bar: float = 4.0) -> "MeterMap":
+    def uniform(cls, per_bar: float = 4.0) -> MeterMap:
         """A single-meter song expressed as a one-point map.
 
         This is the bridge from the ``beats_per_bar`` scalar: 4.0 -> 4/4,
@@ -254,7 +266,7 @@ class MeterMap:
         )
 
     @classmethod
-    def from_rows(cls, rows: Sequence[Any] | None) -> "MeterMap":
+    def from_rows(cls, rows: Sequence[Any] | None) -> MeterMap:
         """Adapt ``time_signature_map`` rows — the one place DB rows become a map.
 
         Accepts anything indexable by column name (``sqlite3.Row``, a dict).
@@ -271,12 +283,12 @@ class MeterMap:
         )
 
     @classmethod
-    def parse(cls, meter: str) -> "MeterMap":
+    def parse(cls, meter: str) -> MeterMap:
         """A single-meter map from the authoring spelling — ``"7/4"``."""
         numerator, denominator = parse_meter(meter)
         return cls((MeterPoint(1.0, numerator, denominator),))
 
-    def with_point(self, point: MeterPoint) -> "MeterMap":
+    def with_point(self, point: MeterPoint) -> MeterMap:
         """This map plus ``point``. Redeclaring a bar's meter identically is a
         no-op; redeclaring it differently raises, because the composer has said
         two things about one bar and neither of us should pick."""
@@ -447,5 +459,6 @@ __all__ = [
     "MeterPoint",
     "beats_per_bar",
     "format_meter",
+    "is_strong_offset",
     "parse_meter",
 ]

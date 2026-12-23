@@ -45,13 +45,15 @@ from __future__ import annotations
 # Shared infrastructure (id gen, event emit, MutatorResult, build-session
 # ContextVar machinery, module-level constants, transaction).
 from ._core import (
-    MutatorResult,
-    NoteDict,
     REQUEST_KINDS,
     REQUEST_OUTCOMES,
+    MutatorResult,
+    NoteDict,
     _current_build_session,
     _emit,
+    _record_span_if_session,
     _record_touch_if_session,
+    _record_whole_if_session,
     _require_bar_floor,
     _resolve_actor_and_request,
     _touch_clip,
@@ -66,6 +68,9 @@ from .arrangement import (
     add_cue_point,
     remove_arrangement_clip,
     remove_cue_point,
+)
+from .audio import (
+    record_audio_capture,
 )
 from .build import (
     BuildSession,
@@ -95,14 +100,12 @@ from .devices import (
     remove_breakpoint,
     remove_device_parameter,
     replace_breakpoints,
+    replace_breakpoints_in_span,
     replace_device_param_overrides,
     replace_drum_pad_mappings,
     set_chain_properties,
     set_device_parameter,
     set_device_sidechain,
-)
-from .audio import (
-    record_audio_capture,
 )
 from .links import (
     ABLETON_LINK_KINDS,
@@ -149,6 +152,7 @@ from .score import (
 from .songs import (
     TIMING_MODES,
     create_song,
+    set_song_genre,
     set_song_timing_mode,
     set_song_tuning,
 )
@@ -167,7 +171,6 @@ from .tracks import (
     set_track_routing,
 )
 
-
 __all__ = [
     # _core
     "MutatorResult",
@@ -178,6 +181,7 @@ __all__ = [
     # songs
     "TIMING_MODES",
     "create_song",
+    "set_song_genre",
     "set_song_timing_mode",
     "set_song_tuning",
     # tracks
@@ -243,6 +247,7 @@ __all__ = [
     "remove_breakpoint",
     "remove_device_parameter",
     "replace_breakpoints",
+    "replace_breakpoints_in_span",
     "replace_device_param_overrides",
     "replace_drum_pad_mappings",
     "set_device_parameter",

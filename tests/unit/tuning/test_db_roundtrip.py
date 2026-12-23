@@ -5,15 +5,11 @@ import sqlite3
 
 import pytest
 
-from hallucinote.db import events as E
-from hallucinote.db import init_db
-from hallucinote.db import mutations as M
-from hallucinote.db import queries as Q
+from hallucinote.db import events as E, init_db, mutations as M, queries as Q
 from hallucinote.tuning.model import TuningData
 from hallucinote.tuning.store import load_song_tuning, persist_tuning
 
 from .fixtures import EDO_19
-
 
 # Pre-MICROTUNE songs table: no tuning_ref / tuning_data columns. Used to prove
 # an existing song DB migrates to NULL (the additive ALTER path, not just fresh).

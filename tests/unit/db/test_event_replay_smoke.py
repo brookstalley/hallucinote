@@ -23,12 +23,11 @@ payloads (or change the fold contract) before the event-store flip.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
-from hallucinote.db import init_db, mutations as M
-from hallucinote.db import events as E
-
+from hallucinote.db import events as E, init_db, mutations as M
 
 # ---------------------------------------------------------------------------
 # Classification: every event kind is FOLDED or NOT_YET_FOLDED. Exhaustiveness
@@ -37,6 +36,7 @@ from hallucinote.db import events as E
 
 FOLDED: frozenset[str] = frozenset({
     E.SONG_CREATED, E.SONG_UPDATED, E.SONG_TIMING_MODE_SET, E.SONG_TUNING_SET,
+    E.SONG_GENRE_SET,
     E.TRACK_CREATED, E.TRACK_UPDATED, E.TRACK_DELETED,
     E.TRACK_MIXER_SET, E.TRACK_ROUTING_SET,
     E.CLIP_CREATED, E.CLIP_UPDATED, E.CLIP_DELETED,
@@ -66,6 +66,9 @@ NOT_YET_FOLDED: dict[str, str] = {
     E.REQUEST_CLOSED: "payload gap: see request_created",
     E.SONG_CONTENT_RESET: "payload gap: per-table delete counts only; folding "
                           "the wipe means re-executing the scoped deletes",
+    E.BREAKPOINTS_REPLACED_IN_SPAN: "payload gap: span + counts + new ids only; "
+                                    "the span delete would fold, but the inserted "
+                                    "breakpoints' time/value/curve are not logged",
     # --- audit-only by design (nothing to fold) ---
     E.MARKDOWN_REF_RECORDED: "audit-only: markdown_refs is a projection "
                              "rebuilt from disk, never from events",
@@ -140,6 +143,10 @@ def _fold_event(conn, kind: str, payload: dict, song_id, clip_id) -> None:
         conn.execute(
             "UPDATE songs SET tuning_ref = ?, tuning_data = ? WHERE id = ?",
             (p["tuning_ref"], p["tuning_data"], song_id),
+        )
+    elif kind == E.SONG_GENRE_SET:
+        conn.execute(
+            "UPDATE songs SET genre = ? WHERE id = ?", (p["genre"], song_id),
         )
     elif kind == E.TRACK_CREATED:
         conn.execute(
@@ -337,6 +344,7 @@ def _build_representative_song(conn) -> None:
     M.set_song_timing_mode(conn, song_id=sid, timing_mode="native")
     M.set_song_tuning(conn, song_id=sid, tuning_ref="tunings/gamma.ascl",
                       tuning_data='{"reference_note":60}')
+    M.set_song_genre(conn, song_id=sid, genre="Hip-Hop")
 
     M.add_tempo_point(conn, song_id=sid, start_bar=1.0, tempo_bpm=122.0)
     M.add_time_signature_point(conn, song_id=sid, start_bar=1.0,
@@ -449,6 +457,29 @@ def test_every_event_kind_is_classified():
     )
     stale = classified - all_kinds
     assert not stale, f"classified kinds no longer exist: {sorted(stale)}"
+
+
+# Kinds registered in events.py before any mutator emits them. Their
+# classification above was made without a payload to look at, so it must be
+# re-made when an emitter lands — the test below forces that moment.
+UNEMITTED: frozenset[str] = frozenset()
+
+
+def test_an_unemitted_kind_is_reclassified_once_something_emits_it():
+    src = Path(E.__file__).resolve().parents[1]
+    events_py = Path(E.__file__).resolve()
+    for name in UNEMITTED:
+        assert isinstance(getattr(E, name, None), str), f"{name} left events.py"
+        users = sorted(
+            str(path.relative_to(src))
+            for path in src.rglob("*.py")
+            if path.resolve() != events_py and name in path.read_text(encoding="utf-8")
+        )
+        assert not users, (
+            f"{name} now has an emitter ({users}): classify it FOLDED or give "
+            "NOT_YET_FOLDED a reason drawn from its real payload, then remove it "
+            "from UNEMITTED"
+        )
 
 
 @pytest.fixture

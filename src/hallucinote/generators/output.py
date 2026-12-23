@@ -26,8 +26,9 @@ opaque strings (the schema doesn't care where they come from).
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any, Iterable
+from typing import Any
 
 NoteDict = dict[str, Any]
 EnvelopeDict = dict[str, Any]
@@ -44,7 +45,7 @@ class GeneratorOutput:
     notes: list[NoteDict] = field(default_factory=list)
     envelopes: list[EnvelopeDict] = field(default_factory=list)
 
-    def extend(self, other: "GeneratorOutput | Iterable[NoteDict]") -> "GeneratorOutput":
+    def extend(self, other: GeneratorOutput | Iterable[NoteDict]) -> GeneratorOutput:
         """In-place merge. Accepts another GeneratorOutput or a bare note list."""
         if isinstance(other, GeneratorOutput):
             self.notes.extend(other.notes)
@@ -53,11 +54,11 @@ class GeneratorOutput:
             self.notes.extend(other)
         return self
 
-    def __add__(self, other: "GeneratorOutput | Iterable[NoteDict]") -> "GeneratorOutput":
+    def __add__(self, other: GeneratorOutput | Iterable[NoteDict]) -> GeneratorOutput:
         merged = GeneratorOutput(notes=list(self.notes), envelopes=list(self.envelopes))
         return merged.extend(other)
 
-    def __iadd__(self, other: "GeneratorOutput | Iterable[NoteDict]") -> "GeneratorOutput":
+    def __iadd__(self, other: GeneratorOutput | Iterable[NoteDict]) -> GeneratorOutput:
         return self.extend(other)
 
 

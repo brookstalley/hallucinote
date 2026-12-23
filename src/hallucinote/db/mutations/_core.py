@@ -15,7 +15,8 @@ import functools
 import json
 import sqlite3
 import uuid
-from typing import TYPE_CHECKING, Any, Callable, TypeVar
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from hallucinote.db import events as E
 from hallucinote.db.connection import transaction
@@ -89,7 +90,7 @@ class MutatorResult(str):
 
     kind: str
 
-    def __new__(cls, id_: str, kind: str) -> "MutatorResult":
+    def __new__(cls, id_: str, kind: str) -> MutatorResult:
         if kind not in {"created", "updated", "unchanged"}:
             raise ValueError(f"invalid MutatorResult.kind {kind!r}")
         instance = super().__new__(cls, id_)
@@ -102,7 +103,7 @@ class MutatorResult(str):
 
 # ContextVar for build-session injection. Default None means "not inside a
 # build session." Set by `build_session.__enter__`, reset by `__exit__`.
-_current_build_session: contextvars.ContextVar["BuildSession | None"] = (
+_current_build_session: contextvars.ContextVar[BuildSession | None] = (
     contextvars.ContextVar("_current_build_session", default=None)
 )
 
@@ -137,6 +138,26 @@ def _record_touch_if_session(kind: str, id_: str) -> None:
     bs = _current_build_session.get()
     if bs is not None:
         bs.record_touch(kind, id_)
+
+
+def _record_span_if_session(envelope_id: str, lo: float, hi: float) -> None:
+    """If running inside `build_session`, claim the closed span `[lo, hi]` of
+    `envelope_id` for this build; raises ValueError when it overlaps a span
+    already claimed for that envelope in the same build. A no-op outside a
+    build session — the collision is only meaningful as "two authors, one
+    build", and a rebuild writing the same spans again is a fresh session."""
+    bs = _current_build_session.get()
+    if bs is not None:
+        bs.record_span(envelope_id, lo, hi)
+
+
+def _record_whole_if_session(envelope_id: str) -> None:
+    """If running inside `build_session`, claim `envelope_id`'s whole timeline
+    for this build; raises ValueError when span writes already claimed part of
+    it (see `BuildSession.record_whole`). A no-op outside a build session."""
+    bs = _current_build_session.get()
+    if bs is not None:
+        bs.record_whole(envelope_id)
 
 
 def _touches(kind: str, id_kwarg: str) -> Callable[[_F], _F]:
@@ -299,6 +320,8 @@ __all__ = [
     "_atomic",
     "_current_build_session",
     "_emit",
+    "_record_span_if_session",
+    "_record_whole_if_session",
     "_record_touch_if_session",
     "_require_bar_floor",
     "_resolve_actor_and_request",

@@ -26,7 +26,6 @@ from typing import Any
 
 from ..dispatcher import LiveContext
 
-
 logger = logging.getLogger(__name__)
 
 
@@ -80,7 +79,7 @@ def _wait_for_song_time_on_worker(
     *,
     max_wait_s: float = _CUE_SETTLE_TIMEOUT_S,
     poll_interval_s: float = _CUE_SETTLE_POLL_S,
-    on_timeout: "Any | None" = None,
+    on_timeout: Any | None = None,
 ) -> None:
     """Block on the worker thread until ``context.song.current_song_time``
     settles to ``target_beats`` (within :data:`_CUE_SETTLE_TOLERANCE_BEATS`).

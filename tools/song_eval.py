@@ -56,9 +56,9 @@ from pathlib import Path
 from tools.scenario_eval import (
     ID_RE,
     RUBRIC_KINDS,
+    SCENARIOS_DIR,
     Rubric,
     ScenarioError,
-    SCENARIOS_DIR,
     validate_result,
 )
 

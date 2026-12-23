@@ -10,16 +10,20 @@ Conventions for authoring `build.py` against the Hallucinote library. Companion 
 - [Authoring API — the helper surface](#authoring-api--the-helper-surface)
 - [Sound design is authorship](#sound-design-is-authorship)
 - [A stage may not emit an unresolved gap](#a-stage-may-not-emit-an-unresolved-gap)
+- [Prose that names a device must be backed by one](#prose-that-names-a-device-must-be-backed-by-one)
 - [Rationale is authorship — the WHY ships in `decisions/`](#rationale-is-authorship--the-why-ships-in-decisions)
 - [Per-part feel (microtiming is authorship)](#per-part-feel-microtiming-is-authorship)
 - [Drum kits: probe, don't assume](#drum-kits-probe-dont-assume)
 - [Repeated sections (verse twice, chorus three times)](#repeated-sections-verse-twice-chorus-three-times)
 - [Cue points and duplicate names](#cue-points-and-duplicate-names)
 - [Meter (4/4 vs. other)](#meter-44-vs-other)
+- [Declaring the song's genre (tonal-balance reference)](#declaring-the-songs-genre-tonal-balance-reference)
 - [Master, group, and return envelopes — performed automation](#master-group-and-return-envelopes--performed-automation)
 - [Audio-track + song-spanning envelopes](#audio-track--song-spanning-envelopes-env-9p4t-now-performed)
+- [Section-scoped automation — one timeline per lane](#section-scoped-automation--one-timeline-per-lane)
 - [The PRE-MAIN submaster bus (master-like automation without `.als`)](#the-pre-main-submaster-bus-master-like-automation-without-als)
 - [Enum-parameter envelopes (Amp Type, Filter Type, LFO Sync, …)](#enum-parameter-envelopes-amp-type-filter-type-lfo-sync-)
+- [Section tempo and meter changes reach Live only through scenes](#section-tempo-and-meter-changes-reach-live-only-through-scenes)
 - [Tempo of non-4/4 BPM](#tempo-of-non-44-bpm)
 - [Push session bootstrap (`--auto-session`)](#push-session-bootstrap---auto-session)
 - [See also](#see-also)
@@ -64,6 +68,60 @@ So a decision that cites a path under `analysis/` dangles for everyone but the
 machine that ran it — copying the run into `measurements/` is what makes the
 citation survive a clone. (This repo's `examples/punk-fate/` tracks its
 `analysis/` too, as shipped documentation; a normal song workspace does not.)
+
+**Retention: every run has one of four dispositions, and only one is ever
+swept.** `analysis/` grows every session, so it has a lifecycle:
+
+| Disposition | What makes a run this | Fate |
+|---|---|---|
+| **cited** | a `decisions/NN-*.md` names its file | lives in `measurements/`, permanently |
+| **reachable** | a retained run, or a `measurements/` run, names it as its `compare_to` baseline | kept in `analysis/` |
+| **pinned** | the operator marked it (`hallucinote evidence pin`) | kept in `analysis/` |
+| **working** | none of the above | the newest `--keep` are kept; the rest are swept |
+
+Recency alone does not decide what survives, because reports are
+cross-referenced: deleting a run that a later delta report names as its
+baseline leaves that report's provenance pointing at nothing. Reachability
+protects, and it is transitive: a kept run keeps its baseline, and a protected
+run never spends a `--keep` slot.
+
+**The window, not `db_seq`, holds a DB state.** In the mix-review loop every
+run follows a build, so every run carries its own `db_seq` and is the newest
+run for it. Protecting "the newest run per `db_seq`" would therefore protect
+every run: `analysis/` would grow by a run a session while `prune` reported
+nothing to remove. So that is not a protection. `compare_to=<seq>` keeps
+resolving to the same file for every DB state with a run inside the keep
+window. An older state falls to the window. Once its runs are swept,
+`compare_to=<seq>` refuses and lists the seqs that remain; if an older run of
+that state survives for another reason (cited, pinned, a kept run's baseline),
+it resolves to that run. To hold a state past the window, pin one of its runs
+or compare against an explicit path.
+
+A sweep that cannot prove a run is *working* refuses and names the run. The
+causes are an unreadable report, whose baselines it cannot see, and an analysis
+in flight. It never deletes on a best-effort basis. `hallucinote evidence
+prune` is a dry run until `--apply`, and it needs an explicit `--song <slug>`
+or `--all`, as `hallucinote captures prune` does. `measurements/` is never a
+sweep target.
+
+**A superseded run is promoted, not deleted.** When a decision records that a
+run's numbers are unusable (a stale fader, a pre-fader stem row), that decision
+is citing the run, so the run goes to `measurements/` like any cited run and
+the decision points there. There is no `superseded/` directory. The reason a
+run is unusable is itself evidence, and it belongs next to the decision that
+says so. In a workspace, copy the run rather than moving it: `analysis/` is
+untracked there, and the copy left behind keeps the local baseline pool whole.
+Where `analysis/` is tracked, as in this repo's example, move it, so the tree
+does not ship the same bytes twice.
+
+A tracked evidence tree must account for every file in it: each file under
+`measurements/` is cited by a decision, and each file under `analysis/` is
+either cited or named as a `compare_to` baseline by a tracked run. A document
+outside the song that publishes the song's figures can be named as a further
+citing surface (`--cite-root`); this repo's tour is one.
+`hallucinote evidence list` shows each run's disposition and flags any
+unaccounted file. For this repo's shipped example, the tracked evidence tree
+also has a byte budget, held by `tests/preferences/test_evidence_retention.py`.
 
 The `attempts/` ledger (`kind: attempt`) records what you *tried* and how it turned out — query it via `/song-attempts` before re-touching a part you've worked before, so you don't re-try a known dead end. Schema + worked example: [`.prawduct/artifacts/song-conventions.md`](../.prawduct/artifacts/song-conventions.md) "The attempt ledger".
 
@@ -200,10 +258,19 @@ explicitly:
   it shifts by scale degrees within a `(key, mode)`, staying diatonic — use it for
   in-key sequences/lifts; plain `transpose` for chromatic/octave moves.
 - **The build-time conformance lint** (`theory.lint.lint_harmony`) is the read side:
-  it **fails the build** if a section declares harmonic movement but the parts
-  realize only the tonic (the harmonic-stasis bug), and warns on out-of-mode notes.
+  it **warns** when a section declares harmonic movement but the parts realize only
+  the tonic (the harmonic-stasis bug), and on out-of-mode notes. It never blocks
+  (LNT-1V9K): stasis can be a deliberate choice, so the lint asks and the song decides.
   Wire it via `Arrangement.section_lints(harmony_layers=["02 Bass"])` → `lint_harmony(...)`.
   Harmony authored-but-unrealized is caught here, not by ear.
+- **Declared constraints** (`hallucinote.constraint`) verify a rule the *song*
+  declares; the framework ships none. Write a predicate
+  `(notes, ctx) -> ConstraintFinding | None` in `build.py` (scope by `n["track"]`, place
+  notes with `ctx.bar_of` / `ctx.beat_in_bar` / `ctx.is_strong_beat`, which follow the
+  meter map), wrap it as `Constraint(name, intent, predicate, decision_ref)`, and run
+  `analyze_constraints(arr.section_constraint_inputs(), CONSTRAINTS)`. Findings are
+  `info` / `warning` only; to enforce a rule, the song's own test asserts
+  `report.violations == ()`.
 
 Default to **sophistication** (extended chords, secondary dominants, borrowed
 chords, modal color); simple I–IV–V is fully supported but never the default. The
@@ -268,6 +335,33 @@ worked examples are in
 [`../.prawduct/artifacts/elicitation-and-stage-exit-criteria.md`](../.prawduct/artifacts/elicitation-and-stage-exit-criteria.md).
 
 ---
+
+## Prose that names a device must be backed by one
+
+A `build.py` docstring or comment that names a Live device ("the octave drop rides a
+Shifter envelope") reads as done to every later reader, whether or not anything built it.
+`hallucinote prose-drift <slug>` — and every scaffolded song's build close — checks that
+prose against `captured_session.json` and the DB (#220). A name from the browser
+inventory cache's **instruments, audio effects, MIDI effects and drums** that neither
+carries is reported, and so is a sentence calling a built device automated when it has no
+envelope row. It reports only; it never fails a build.
+
+**MIDI effects are checked** (owner ruling, 2026-12-22, #220). Five of them — Chord,
+Pitch, Random, Scale, Velocity — are also ordinary musical words, so those count only when
+the prose uses them as a device: "through a Random", "the Scale device",
+"Chord -> Arpeggiator". A sentence that merely opens with the word ("Velocity stays low.")
+is read as music, so to have a claim about one of the five checked, write it with the
+article or the word *device*.
+
+The check does not guess intent. A mention that is legitimately not built — a device you
+tried and cut, a deferred move, a historical note — takes a waiver with its reason, on the
+mention's line or alone on the line before it:
+
+    # hallucinote:allow device-prose -- tried a Shifter here and cut it
+
+A marker without `-- <reason>` suppresses nothing and is itself reported: the reason says
+why the mention stays, and a mention whose reason cannot be written honestly is one to
+correct rather than waive.
 
 ## Rationale is authorship — the WHY ships in `decisions/`
 
@@ -495,6 +589,35 @@ kit.assert_has("kick", "snare", "ride", "crash", strict=True)
 
 ---
 
+**Reusing a kit across songs.** A Drum Rack preset's pad layout belongs to the preset, not
+the song, so a kit you have captured once is reusable by every song on this machine. Capture
+(`/hallucinote:song-snapshot`) records each captured Drum Rack's pads in a machine-local
+library at `~/.hallucinote/kits/`, outside every repo (#258). A new song opts in:
+
+```python
+kit = load_kit(conn, drum_device_id, name="Kit-Core 909", seed_from_library=True)
+```
+
+If the device has no pad mapping yet and the library knows its kit, the library's pads are
+written into this song through `replace_drum_pad_mappings` (with an event), and a warning
+names the song they came from. If the device already has a mapping, the song's own mapping
+always wins: where it and the library disagree you get a warning and the song keeps its
+own. No library, or no entry for this kit, is the ordinary path and says nothing; an
+unreadable library warns and never blocks the build.
+
+A kit is identified by its `preset_query`, else its `browser_path`, else its name. A
+name-only match says so when it seeds, because two different racks can share a name, and an
+unnamed `Drum Rack` with no preset selector is never shared. When two songs capture the same
+kit differently, the later *accepted* capture becomes the library's entry and the earlier one is kept:
+`hallucinote kits list` shows both, and `hallucinote kits forget <identity>` (or `--all`)
+drops them.
+
+A seeded mapping comes from this machine. The song carries it durably only once its own
+capture lands in `captured_session.json`, so capture before you share the song. Push's
+automatic pad probe fills the song but not the library (#576). Only an accepted capture
+fills the library: `/song-snapshot` runs `hallucinote kits record` once the canonical
+`captured_session.json` is written, and a capture you reject never reaches it.
+
 ## Per-chain authorship (choke groups, chain mixer)
 
 A rack's *chains* carry authorable state of their own, separate from the rack's device parameters. Two families (NODE-ADDR):
@@ -617,15 +740,24 @@ For non-4/4 sections:
 - Hand-author or compose a meter-specific primitive when the within-bar shape matters (e.g. 7/8 with grouping 2+2+3). The `odd-meter-experimental/build.py` example is a worked example for 7/8 + polyrhythm authoring.
 - `M.add_time_signature_point` remains available for a song that authors its map directly rather than through an `Arrangement`. `start_bar` is a float and rows below 1.0 are refused (bars are 1-based), but there is no ceiling and no one-row limit.
 
-> **The DB records the meter; Live shows a flat ruler.** Live 12.4's MCP has no `song_signature` automation target, so only the bar-1 row reaches Live — `plan_push_time_signature_map` pushes it and raises a push-report *alert* (not a diagnostic note) saying the rest were skipped. That alert is the one place the limit is stated: the song's meter is a property of the authored work, Live's ability to render it is a materialization detail, and the projection is where a projection loss belongs.
+> **The DB records the meter; the arrangement shows a flat ruler.** Live 12.4's MCP has no `song_signature` automation target, so only the bar-1 row reaches the arrangement — `plan_push_time_signature_map` pushes it and raises a push-report *alert* (not a diagnostic note) saying the rest were skipped there. A change that starts a section also reaches that section's session-view scene (#259, see *Section tempo and meter changes reach Live only through scenes*), which applies it when the scene is launched; the arrangement ruler is unaffected. The song's meter is a property of the authored work, Live's ability to render it is a materialization detail, and the projection is where a projection loss belongs.
 >
 > **The loss is the RULER, not the playback.** Every position the engine authors resolves through the meter map into absolute beats, which is the unit Live anchors arrangement content in — so the song plays correctly whether or not anyone tells Live about the change. What Live gets wrong is bar *numbering* and the metronome. The alert names each non-bar-1 point as `bar N -> num/den` so the operator can add them by hand if they want the ruler to match the score; that is optional and changes nothing the engine writes. (Whether a hand-added change re-times placed content has not been checked against a live set — `operator-verification.md` METER-0912.)
 >
 > **One bar ruler.** Both push and `hallucinote.arrangement` resolve every bar position through `hallucinote.meter` against the song's map. `bar_ruler="uniform"` rows are HISTORICAL — written before #566, when the arrangement accumulated bars against a single `beats_per_bar` — and the arrangement push phase still alerts on those, naming the placements affected. Re-running the song's `build.py` re-authors them against the map and the alert goes away.
 >
-> **What is still open.** `TMP-4J6Q` / #321 is the projection half — how a declared meter map actually materializes in Live (per-bar arrangement clips, or the per-scene mechanism `TMP-5K1R` proposes). It is platform-capped, not an authoring gap.
+> **What is still open.** `TMP-4J6Q` / #321 is the arrangement half — how a declared meter map materializes on the arrangement ruler (e.g. per-bar arrangement clips). The per-scene half shipped with #259 and covers session-view launches only. It is platform-capped, not an authoring gap.
 
 ---
+
+## Declaring the song's genre (tonal-balance reference)
+
+Declare the song's genre in `build.py` with `M.set_song_genre(conn, song_id=sid, genre="Rock")`
+(#261). The mix analysis then compares the master's long-term tonal balance against the
+shipped reference curve for that genre, as evidence rather than a verdict. With no genre, or
+a genre no curve ships for, the report records a skip naming the available genres. The
+engine never infers a genre. The curves are built by a maintainer from a licensed corpus
+(`hallucinote reference-curves`); until one runs, none ship and every song gets the skip.
 
 ## Master, group, and return envelopes — performed automation
 
@@ -648,6 +780,23 @@ What that means when you author one:
 **Long envelopes that no single session clip covers** — midi OR audio hosts — also perform. The planner infers the route from the envelope's span: covered by one session clip → per-clip (session-clip route); not covered → perform (continuous ride). So a song-spanning volume/pan/send ride needs no hand-partitioning; it's span-bounded, not clip-bounded. A within-one-clip envelope still rides that clip.
 
 ---
+
+## Section-scoped automation — one timeline per lane
+
+An envelope is one timeline per Live automation lane: its identity is the song, the
+target, the send's return and the parameter, never the section. Sections author their
+part of it with `M.replace_breakpoints_in_span(envelope_id=, start_beats=, end_beats=,
+breakpoints=)`. The span is closed on both ends, every breakpoint must lie inside it,
+and only that span's existing breakpoints are replaced, so a verse and a chorus can
+ride the same send without either clobbering the other.
+
+Two sections writing **overlapping** spans of one envelope in one build is an error, not
+a merge, because choosing a winner is a musical decision. Spans that touch at a boundary
+beat overlap, so hand off half-open: end the earlier section's span just before the later
+one starts. Use `replace_breakpoints` only for an envelope authored as one whole gesture.
+Mixing the two on one envelope in one build raises, in either order, because a
+whole-timeline replace would silently erase the spans (or a span would overwrite part of
+the gesture). Author each envelope one way per build.
 
 ## Referencing a sample (audio clips)
 
@@ -827,6 +976,18 @@ On the MCP side, `ableton_automation(action='write_envelope', value_type='enum',
 Breakpoints default to `curve='hold'` for enum envelopes (Live's `Envelope.insert_step` semantics — discrete-enum params can't ramp).
 
 ---
+
+## Section tempo and meter changes reach Live only through scenes
+
+Live has no arrangement tempo or meter automation target, so push sets the bar-1 tempo
+and meter globally. A change that starts a section is also written to that section's
+session-view scene, and Live applies it when the scene is launched (#259). Every
+section scene gets the tempo in force at its own start, so the sections still play
+at the right tempo when launched out of order. The arrangement, `/render-analyze` and
+the mix report play the bar-1 values throughout. A change *inside* a section cannot
+be carried, because a scene only changes tempo where it launches, so push alerts on it
+rather than moving it. For a render that must *sound* multi-tempo, use the
+grid-encoding path (#308).
 
 ## Tempo of non-4/4 BPM
 

@@ -7,9 +7,9 @@ from typing import Any
 from hallucinote.db import mutations as M, queries as Q
 
 from ._core import (
+    ApplyResult,
     PullCall,
     PullPlan,
-    ApplyResult,
 )
 
 

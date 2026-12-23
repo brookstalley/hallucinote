@@ -15,12 +15,12 @@ import json
 import pytest
 
 from hallucinote.capture import (
+    _chains_carry_props,
+    _flatten_chains_to_overrides,
     assemble_snapshot_via_probes,
     compile_snapshot,
     preserve_preset_overrides,
     replay_capture,
-    _chains_carry_props,
-    _flatten_chains_to_overrides,
 )
 from hallucinote.db import init_db, mutations as M, queries as Q
 from hallucinote.sync import push

@@ -27,6 +27,12 @@ CREATE TABLE IF NOT EXISTS songs (
     -- by `set_song_tuning`; see hallucinote.tuning.
     tuning_ref      TEXT,
     tuning_data     TEXT,
+    -- #261: the song's DECLARED genre, free text as the author wrote it. The
+    -- analysis compares the master against the shipped reference curve whose
+    -- slug matches it (hallucinote.audio.reference.genre_slug); NULL = none
+    -- declared, and the analysis records a skip rather than guessing one.
+    -- Set by `set_song_genre`.
+    genre           TEXT,
     created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     updated_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );

@@ -24,6 +24,7 @@ from hallucinote.audio import (
     analyze_mix,
 )
 from hallucinote.audio.analyze import _derive_findings
+from hallucinote.audio.bark import bark_ceiling_hz
 from hallucinote.audio.reconcile import (
     SumReconciliation,
     master_is_not_stem_sum,
@@ -946,6 +947,10 @@ def test_analyze_mix_populates_section_masking_when_enabled(tmp_path: Path):
     assert "bed_masking" in sec_json
     if sec_json["bed_masking"]:
         assert "maskee_surface_name" in sec_json["bed_masking"][0]
+    # #502: the section states the ceiling its masking evidence stops at,
+    # end to end — null when masking is off.
+    assert sec_json["masking_ceiling_hz"] == bark_ceiling_hz(SAMPLE_RATE)
+    assert off.to_json_dict()["per_section"][0]["masking_ceiling_hz"] is None
 
 
 def test_analyze_mix_populates_section_timing_when_enabled(tmp_path: Path):
@@ -1685,6 +1690,94 @@ def test_per_section_stems_carry_imaging(tmp_path: Path):
     assert payload["per_section"][0]["stems"][0]["imaging"] is not None
 
 
+def _panned(x: np.ndarray, degrees: float) -> np.ndarray:
+    """A mono source placed with a constant-power pan: 0 deg is hard left,
+    90 hard right. Measured ``position`` is ``-cos(2 * theta)``."""
+    theta = np.radians(degrees)
+    return np.stack([np.cos(theta) * x, np.sin(theta) * x], axis=1).astype(
+        np.float32
+    )
+
+
+def test_a_declared_centre_pan_beside_a_hard_left_stem_is_evidence_not_a_finding(
+    tmp_path: Path,
+):
+    """End to end: the declaration arrives as an argument, the stem is measured,
+    and the report sets the two side by side. The row is the whole output —
+    declaring the pan changes no finding, because the pairing does not grade."""
+    from hallucinote.audio import DeclaredImageControl
+
+    x = pink_noise(4.0)[:, 0]
+    lead = _panned(x, 10.0)  # position -cos(20 deg), about -0.94
+    captures_dir = _write_synthetic_capture(
+        tmp_path,
+        stems=[("track:1", "Lead", lead)],
+        master_audio=lead,
+        start_at_beat=0.0,
+        stop_at_beat=8.0,
+    )
+    declared = [DeclaredImageControl(
+        surface_id="track:1", device_name="Utility", parameter_name="Balance",
+        declared_display="C", axis="position",
+    )]
+
+    with_pan = analyze_mix(
+        captures_dir, declared_image_controls=declared, analyze_imaging=True
+    )
+    without = analyze_mix(captures_dir, analyze_imaging=True)
+
+    (row,) = with_pan.image_realizations
+    assert row.axis == "position"
+    assert row.declared_display == "C"
+    assert row.position == pytest.approx(-np.cos(np.radians(20.0)), abs=0.02)
+    assert without.image_realizations == []
+    assert with_pan.findings == without.findings
+
+    payload = with_pan.to_json_dict()
+    (wire,) = payload["image_realizations"]
+    assert wire["position"] < -0.9
+    assert "severity" not in wire
+    json.dumps(payload, allow_nan=False)
+
+
+def test_per_section_position_reads_as_a_trajectory(tmp_path: Path):
+    """"Does the pad move across the break?" is answerable from data the
+    section path already measures: ``per_section[].stems[].imaging.position``,
+    read in section order, IS the trajectory. No new measurement, only a read."""
+    x = pink_noise(8.0)[:, 0]
+    half = len(x) // 2
+    pad = np.concatenate([_panned(x[:half], 10.0), _panned(x[half:], 80.0)])
+    captures_dir = _write_synthetic_capture(
+        tmp_path,
+        stems=[("track:1", "Pad", pad)],
+        master_audio=pad,
+        start_at_beat=0.0,
+        stop_at_beat=16.0,
+    )
+    sections = [
+        SectionWindow(name="verse", start_beat=0.0, end_beat=8.0),
+        SectionWindow(name="break", start_beat=8.0, end_beat=16.0),
+    ]
+
+    payload = analyze_mix(
+        captures_dir, sections=sections, analyze_imaging=True
+    ).to_json_dict()
+
+    trajectory = [
+        (
+            section["section_name"],
+            next(
+                st for st in section["stems"] if st["track_id"] == "track:1"
+            )["imaging"]["position"],
+        )
+        for section in payload["per_section"]
+    ]
+    assert [name for name, _ in trajectory] == ["verse", "break"]
+    verse, brk = (pos for _, pos in trajectory)
+    assert verse < -0.9
+    assert brk > 0.9
+
+
 def test_analyze_mix_passes_stem_gains_as_linear_gains(tmp_path: Path):
     """The gain UNIT is a seam, and a seam is what nobody owns by default.
 
@@ -2010,3 +2103,191 @@ def test_a_healthy_reconciliation_produces_no_such_finding():
         sum_reconciliation=_reconciliation(),
     )
     assert not [f for f in findings if f.kind == "master_not_stem_sum"]
+
+
+# ---------------------------------------------------------------------------
+# Tonal-balance reference curve (#261). The curve directory is a fixture built
+# from a pink-noise LTAS: no shipped curve and no corpus are needed.
+# ---------------------------------------------------------------------------
+
+
+def _pink_reference_dir(tmp_path: Path, genre: str = "pink-rock") -> Path:
+    from hallucinote.audio.bark import BARK_EDGES_HZ
+    from hallucinote.audio.onsets import to_mono
+    from hallucinote.audio.reference import (
+        long_term_average_spectrum,
+        ltas_settings,
+        to_band_db,
+    )
+
+    ltas = long_term_average_spectrum(
+        to_mono(pink_noise(8.0, rng=np.random.default_rng(7))).astype(np.float64),
+        SAMPLE_RATE,
+    )
+    db = [float(v) for v in to_band_db(ltas)]
+    curves = tmp_path / "curves"
+    curves.mkdir()
+    (curves / f"{genre}.json").write_text(json.dumps({
+        "format_version": "1", "genre": genre, "label": "Pink Rock",
+        "n_tracks": 30, "ceiling_hz": 15500.0,
+        "band_edges_hz": list(BARK_EDGES_HZ),
+        "median_db": db, "p25_db": [v - 1 for v in db], "p75_db": [v + 1 for v in db],
+        "code_version": "fixture",
+    }), encoding="utf-8")
+    (curves / "manifest.json").write_text(json.dumps({
+        "window": ltas_settings(),
+        "curves": {genre: {"file": f"{genre}.json", "label": "Pink Rock", "n_tracks": 30}},
+    }), encoding="utf-8")
+    return curves
+
+
+def _pink_capture(tmp_path: Path) -> Path:
+    master = pink_noise(8.0, rng=np.random.default_rng(8))
+    return _write_synthetic_capture(
+        tmp_path, stems=[("track:1", "01 Pad", master)], master_audio=master,
+    )
+
+
+def _reference_skips(report) -> list[dict]:
+    return [s for s in report.skipped_analyses if s["kind"] == "reference_curve"]
+
+
+def test_a_curve_the_manifest_lists_but_is_gone_costs_only_that_lens(tmp_path: Path):
+    """A manifest naming a deleted curve file (an interrupted regeneration) must
+    turn into a reference_curve skip naming the problem, not an exception that
+    loses every other lens's evidence."""
+    curves = _pink_reference_dir(tmp_path)
+    (curves / "pink-rock.json").unlink()
+    report = analyze_mix(
+        _pink_capture(tmp_path), genre="Pink Rock", reference_curves_dir=curves,
+    )
+    assert report.reference_curve_delta is None
+    (skip,) = _reference_skips(report)
+    assert "could not be read" in skip["reason"]
+    assert report.master is not None
+
+
+def test_a_curve_made_at_other_settings_costs_only_that_lens(tmp_path: Path):
+    curves = _pink_reference_dir(tmp_path)
+    manifest = json.loads((curves / "manifest.json").read_text("utf-8"))
+    manifest["window"]["n_fft"] = 1024
+    (curves / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    report = analyze_mix(
+        _pink_capture(tmp_path), genre="Pink Rock", reference_curves_dir=curves,
+    )
+    assert report.reference_curve_delta is None
+    (skip,) = _reference_skips(report)
+    assert "window n_fft is 1024" in skip["reason"]
+    assert report.master is not None
+
+
+def test_an_unreadable_manifest_costs_only_that_lens(tmp_path: Path):
+    curves = _pink_reference_dir(tmp_path)
+    (curves / "manifest.json").write_text("{not json", encoding="utf-8")
+    report = analyze_mix(
+        _pink_capture(tmp_path), genre="Pink Rock", reference_curves_dir=curves,
+    )
+    assert report.reference_curve_delta is None
+    (skip,) = _reference_skips(report)
+    assert "manifest could not be read" in skip["reason"]
+    assert skip["available_genres"] == []
+
+
+def test_a_manifest_whose_curves_are_not_a_collection_costs_only_that_lens(
+    tmp_path: Path,
+):
+    """`curves` as a number fails in available_genres itself (the FIRST read), so
+    the manifest-level skip — not the per-curve one — must catch it."""
+    curves = _pink_reference_dir(tmp_path)
+    (curves / "manifest.json").write_text('{"curves": 3}', encoding="utf-8")
+    report = analyze_mix(
+        _pink_capture(tmp_path), genre="Pink Rock", reference_curves_dir=curves,
+    )
+    (skip,) = _reference_skips(report)
+    assert "manifest could not be read" in skip["reason"]
+
+
+def test_a_wrong_shaped_manifest_costs_only_that_lens(tmp_path: Path):
+    """Parses, but `curves` is a list: a hand-edited or truncated manifest must
+    still be a skip, not an AttributeError that loses the whole report."""
+    curves = _pink_reference_dir(tmp_path)
+    (curves / "manifest.json").write_text('{"curves": ["pink-rock"]}', encoding="utf-8")
+    report = analyze_mix(
+        _pink_capture(tmp_path), genre="Pink Rock", reference_curves_dir=curves,
+    )
+    assert report.reference_curve_delta is None
+    (skip,) = _reference_skips(report)
+    assert "could not be read" in skip["reason"]
+
+
+def test_no_declared_genre_yields_no_delta_and_one_skip(tmp_path: Path):
+    """R6: absent genre → no delta, never a zero-filled one, and exactly one
+    skip naming the declared genre (none) and the curves that exist."""
+    curves = _pink_reference_dir(tmp_path)
+    report = analyze_mix(_pink_capture(tmp_path), reference_curves_dir=curves)
+
+    assert report.reference_curve_delta is None
+    skips = _reference_skips(report)
+    assert len(skips) == 1
+    assert skips[0]["declared_genre"] is None
+    assert skips[0]["available_genres"] == ["pink-rock"]
+    assert "declares no genre" in skips[0]["reason"]
+    # The key is present and null on the wire — the report's convention for a
+    # lens that declined, as distinct from a report written before it existed.
+    as_json = json.loads(json.dumps(report.to_json_dict(), allow_nan=False))
+    assert as_json["reference_curve_delta"] is None
+
+
+def test_a_declared_genre_with_a_curve_populates_the_delta(tmp_path: Path):
+    curves = _pink_reference_dir(tmp_path)
+    report = analyze_mix(
+        _pink_capture(tmp_path), genre="Pink Rock", reference_curves_dir=curves,
+    )
+
+    delta = report.reference_curve_delta
+    assert delta is not None
+    assert _reference_skips(report) == []
+    assert delta.genre == "pink-rock"
+    assert delta.ceiling_hz == bark_ceiling_hz(SAMPLE_RATE)
+    assert len(delta.bands) == 24
+    # Pink master against a pink curve: flat, band for band.
+    assert max(abs(b.delta_db) for b in delta.bands) < 1.0
+    # R8: neutral evidence — nothing derived from it.
+    assert not [f for f in report.findings if "reference" in f.kind]
+    wire = json.loads(json.dumps(report.to_json_dict(), allow_nan=False))
+    assert wire["reference_curve_delta"]["ceiling_hz"] == 15500.0
+    assert len(wire["reference_curve_delta"]["bands"]) == 24
+
+
+def test_a_declared_genre_without_a_curve_names_it_and_guesses_nothing(tmp_path: Path):
+    curves = _pink_reference_dir(tmp_path)
+    report = analyze_mix(
+        _pink_capture(tmp_path), genre="Rock", reference_curves_dir=curves,
+    )
+    assert report.reference_curve_delta is None
+    [skip] = _reference_skips(report)
+    assert skip["declared_genre"] == "Rock"
+    assert skip["available_genres"] == ["pink-rock"]
+    assert "'Rock'" in skip["reason"]
+
+
+def test_with_no_curves_generated_the_skip_says_so(tmp_path: Path):
+    empty = tmp_path / "no-curves"
+    empty.mkdir()
+    report = analyze_mix(_pink_capture(tmp_path), genre="Rock", reference_curves_dir=empty)
+    assert report.reference_curve_delta is None
+    [skip] = _reference_skips(report)
+    assert skip["available_genres"] == []
+    assert "no reference curves have been generated" in skip["reason"]
+
+
+def test_a_silent_master_is_skipped_not_compared(tmp_path: Path):
+    curves = _pink_reference_dir(tmp_path)
+    quiet = silence(4.0)
+    captures = _write_synthetic_capture(
+        tmp_path, stems=[("track:1", "01 Pad", quiet)], master_audio=quiet,
+    )
+    report = analyze_mix(captures, genre="pink-rock", reference_curves_dir=curves)
+    assert report.reference_curve_delta is None
+    [skip] = _reference_skips(report)
+    assert "could not be compared" in skip["reason"]

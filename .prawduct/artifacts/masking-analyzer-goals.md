@@ -107,7 +107,8 @@ language:
   guitars↔piano**.
 - **Musical region language** (with Hz under the hood): *sub* (20–60), *lows*
   (60–250), *mud/box* (200–500), *body/mids* (500–2k), *presence/intelligibility*
-  (2–5k), *brilliance* (5–8k), *air* (8k+).
+  (2–5k), *brilliance* (5–8k), *air* (8k up to the analysis ceiling — 15.5 kHz,
+  the top of the Bark grid, at 44.1/48 kHz; the label names that edge, #502).
 - **Per-section context.** The same overlap judged against *that section's*
   intent; fixes may be section-conditional ("duck the guitars under the vocal in
   the chorus only").

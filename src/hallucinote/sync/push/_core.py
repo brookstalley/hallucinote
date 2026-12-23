@@ -7,16 +7,18 @@ acyclic. Domain submodules import from here, never the reverse.
 from __future__ import annotations
 
 import sqlite3
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass, field
 from typing import Any
+
+from ..envelope_curve import wire_breakpoints
 
 # Re-exported (redundant aliases): the geometry helpers lived in the original
 # push.py, and the package __init__ + domain submodules still import them from
 # here — part of the preserved public surface of the push.py split.
 from ..geometry import (
     _meter_at_bar as _meter_at_bar,
-    _split_bar as _split_bar,
     _position_bar_to_beats as _position_bar_to_beats,
+    _split_bar as _split_bar,
     uniform_bar_math_divergences as uniform_bar_math_divergences,
 )
 
@@ -108,7 +110,7 @@ class PushPlan:
         self.blocked_reasons.append(msg)
         self.alerts.append(msg)
 
-    def absorb(self, sub: "PushPlan", *, note_prefix: str | None = None) -> None:
+    def absorb(self, sub: PushPlan, *, note_prefix: str | None = None) -> None:
         """Merge a sub-plan into this one, channel by channel, without
         double-counting.
 
@@ -208,15 +210,8 @@ def _breakpoints_for_mcp(bps: list[sqlite3.Row]) -> list[dict[str, Any]]:
     ``ableton_automation(action='write_envelope')`` expects.
 
     Field renames: ``curve_kind`` → ``curve`` (the MCP-side handler uses
-    ``curve`` to match its enum naming). DB-side keeps ``curve_kind`` since
-    it disambiguates from other "kind" columns; the rename happens at the
-    wire boundary.
+    ``curve`` to match its enum naming). The conversion lives in
+    ``sync.envelope_curve.wire_breakpoints`` so pull, which compares Live's
+    read-back against the authored curve, converts through the same code.
     """
-    return [
-        {
-            "time_beats": float(bp["time_beats"]),
-            "value": float(bp["value"]),
-            "curve": bp["curve_kind"],
-        }
-        for bp in bps
-    ]
+    return wire_breakpoints(bps)

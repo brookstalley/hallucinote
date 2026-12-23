@@ -22,7 +22,6 @@ from hypothesis import assume, given, strategies as st
 
 from hallucinote_mcp.handlers.automation import _validate_breakpoints
 
-
 # ---------------------------------------------------------------------------
 # Strategies
 # ---------------------------------------------------------------------------

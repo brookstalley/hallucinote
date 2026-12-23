@@ -21,7 +21,6 @@ from hallucinote_mcp.handlers.display_value import (
     solve_raw_for_display,
 )
 
-
 # ---------- parse_leading_number ----------
 
 @pytest.mark.parametrize(

@@ -10,7 +10,6 @@ generating it would clobber real work to fix a bookkeeping problem.
 """
 from __future__ import annotations
 
-
 import pytest
 
 from hallucinote.db import init_db, mutations as M
@@ -327,7 +326,9 @@ def test_the_parser_reads_what_the_scaffold_renderer_writes(song, tmp_path):
     assert the parsers read them back as the form. A renderer format change now
     fails here instead of silently turning the check into a no-op."""
     from hallucinote.tools.scaffold_song import (
-        ScaffoldRequest, section_layout, section_table,
+        ScaffoldRequest,
+        section_layout,
+        section_table,
     )
 
     req = ScaffoldRequest(

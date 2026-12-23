@@ -34,8 +34,18 @@ class BarkMap:
     bin_band: np.ndarray   # [n_bins] band index per FFT bin (-1 = out of range)
     edges_hz: np.ndarray   # [n_bands + 1] band edge frequencies
 
+    @property
+    def ceiling_hz(self) -> float:
+        """The analysis ceiling: the top band edge, above which every FFT bin
+        is dropped. Anything that reports or compares a span measured on this
+        grid must bound it here, not at a restated constant."""
+        return float(self.edges_hz[-1])
 
-def bark_band_map(sample_rate: int, n_fft: int) -> BarkMap:
+
+def bark_edges_hz(sample_rate: float) -> np.ndarray:
+    """Critical-band edges for ``sample_rate``: the Zwicker table, clipped at
+    Nyquist. The last edge is the analysis ceiling, so this is the one place
+    that ceiling is derived."""
     nyq = sample_rate / 2.0
     edges = [e for e in BARK_EDGES_HZ if e < nyq]
     # Cap the top band at Nyquist only when Nyquist falls *inside* the Bark
@@ -43,7 +53,18 @@ def bark_band_map(sample_rate: int, n_fft: int) -> BarkMap:
     # already ends at the top edge, so appending would create a zero-width band.
     if nyq < BARK_EDGES_HZ[-1]:
         edges.append(nyq)
-    edges_arr = np.asarray(edges, dtype=np.float64)
+    return np.asarray(edges, dtype=np.float64)
+
+
+def bark_ceiling_hz(sample_rate: float) -> float:
+    """The highest frequency a Bark analysis at ``sample_rate`` measures —
+    ``min(Nyquist, top Bark edge)``. Same value as :attr:`BarkMap.ceiling_hz`
+    for any ``n_fft``, for callers that bound a span without binning an STFT."""
+    return float(bark_edges_hz(sample_rate)[-1])
+
+
+def bark_band_map(sample_rate: int, n_fft: int) -> BarkMap:
+    edges_arr = bark_edges_hz(sample_rate)
     n_bands = len(edges_arr) - 1
 
     freqs = np.fft.rfftfreq(n_fft, d=1.0 / sample_rate)

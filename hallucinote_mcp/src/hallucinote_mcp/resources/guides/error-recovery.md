@@ -56,8 +56,11 @@ on a per-Live lock.
 ## Version-handshake errors
 
 If you see `Hallucinote MCP version handshake missing` or `version mismatch`,
-the pip package and the vendored Remote Script disagree. Run
-`/ableton-mcp-install`, then fully quit + reopen Live (Live caches Control
+the running server and the vendored Remote Script disagree. If the source
+under the server changed since it started (an edit, a `git pull`, a plugin
+update), respawn it with `/mcp` first. Then run
+`/ableton-mode-switch` (it re-vendors from the running server, and re-vendors
+nothing while that server is stale), then fully quit + reopen Live (Live caches Control
 Surface modules at startup; `/mcp` alone is not enough). `hallucinote-mcp
 preflight` reports both versions without restarting.
 

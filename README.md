@@ -114,7 +114,7 @@ Nothing else to clone or track.
 /plugin install hallucinote@hallucinote
 ```
 
-**3. Connect Ableton** — quit Live, run **`/hallucinote:ableton-mcp-install`** (it installs the Remote Script and analyzer, the one thing the plugin can't do for you).
+**3. Connect Ableton** — run **`/hallucinote:ableton-mcp-install`** (on macOS Live can stay open; you restart it afterwards; it installs the Remote Script and analyzer, the one thing the plugin can't do for you).
 Reopen Live and assign **Hallucinote** to a free Control Surface slot in **Preferences → Link, Tempo & MIDI**.
 Restart Claude Code.
 
@@ -133,7 +133,7 @@ The [**Quickstart**](docs/quickstart.md) walks the first song end to end in ten 
 ## Troubleshooting
 
 - **"Version mismatch" / "handshake missing"** — bridge and Remote Script have diverged, usually after an update.
-  Rerun `/hallucinote:ableton-mcp-install`, then **fully quit and reopen Live** (it caches Control Surface modules at startup).
+  First run `/mcp` → reconnect (or restart Claude Code) so the server is on the updated code, then `/hallucinote:ableton-mode-switch` (it re-vendors from whichever server is running), then **fully quit and reopen Live** (it caches Control Surface modules at startup).
 - **Session info hangs or "no connection"** — Live isn't running, the Control Surface slot isn't assigned, or Claude Code wasn't restarted after assigning it.
 - **Anything else** — ask Claude to **run preflight**; it reports what the installer can and can't find.
   More in the [FAQ](docs/faq.md).

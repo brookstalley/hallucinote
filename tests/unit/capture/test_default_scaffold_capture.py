@@ -20,7 +20,6 @@ from __future__ import annotations
 import pytest
 
 from hallucinote import capture
-
 from hallucinote.capture import (
     assemble_snapshot_via_probes,
     is_untouched_default_scaffold_track,

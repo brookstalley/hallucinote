@@ -16,9 +16,17 @@ from __future__ import annotations
 
 import numpy as np
 
-from hallucinote.audio.onsets import DEFAULT_HOP, dedup_onsets, detect_onsets_with_strength
+from hallucinote.audio.onsets import (
+    DEFAULT_HOP,
+    dedup_onsets,
+    detect_onsets_with_strength,
+)
 from hallucinote.audio.sample_io import as_mono
-from hallucinote.features.energy import DEFAULT_HOP_S, SILENCE_FLOOR_DBFS, energy_envelope
+from hallucinote.features.energy import (
+    DEFAULT_HOP_S,
+    SILENCE_FLOOR_DBFS,
+    energy_envelope,
+)
 from hallucinote.features.types import Segment
 
 ONSET_KIND = "onset"

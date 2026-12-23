@@ -27,15 +27,16 @@ import json
 import logging
 import os
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
-from hallucinote.db import mutations as M
-from hallucinote.db import queries as Q
+from hallucinote.db import mutations as M, queries as Q
 from hallucinote.paths import SONG_DIR_IGNORED_FILES, self_ignore_files
 from hallucinote.sync import push
+
 # MCP-7J2Q: an escalated main-thread call is not a failure and not a
 # success. Shared with chain_rebuild — the wire contract has more than one
 # consumer, and only one of them knowing it is how a destructive sequence
@@ -47,6 +48,12 @@ from hallucinote.sync.live_escalation import (
 from hallucinote.sync.push.empty_rack_guard import (
     _parent_key,
     partition_doomed_nested_writes,
+)
+from hallucinote.sync.push.perform import (
+    DEFAULT_VERIFY_SAMPLES_PER_ARC,
+    PerformVerifyRefused,
+    verify_cost_line,
+    verify_perform_arcs,
 )
 
 logger = logging.getLogger(__name__)
@@ -451,11 +458,7 @@ def _attempt_load_fallback(
     if not key.startswith("device:"):
         return None
     device_id = key.split(":", 1)[1]
-    row = conn.execute(
-        "SELECT kind, display_name, class_name, browser_path_json "
-        "FROM devices WHERE id = ?",
-        (device_id,),
-    ).fetchone()
+    row = Q.get_device(conn, device_id)
     if row is None:
         return None
     cols = row.keys()
@@ -831,6 +834,7 @@ def execute_push(
     actor: str = "sync",
     reason: str | None = None,
     perform_slowdown_factor: float = 1.0,
+    verify_perform: bool = False,
     only: str | None = None,
     start_at: str | None = None,
     stop_after: str | None = None,
@@ -869,6 +873,14 @@ def execute_push(
     create and no delete — safe, but it can neither detect a swapped sample nor
     reach zero calls on an unchanged song, and it says so with an alert.
 
+    ``verify_perform`` (#478, default off) reads every arc the perform pass
+    reports recorded back from Live at a few beats inside its span, before the
+    apply layer records it (:func:`push.perform.verify_perform_arcs`). It
+    holds Live's transport for one seek per sampled beat, so it is opt-in and
+    its cost is stated before the pass. A ``diverged`` arc keeps its
+    fingerprint unwritten (the next push re-performs it) and marks the phase
+    INCOMPLETE; ``unverifiable`` arcs are named on the warnings channel.
+
     Outcome (PSH-ARRPROBE): "ok" only when every phase either did its work or
     had none to do. A phase that could not DETERMINE its work (a failed probe,
     a missing link — ``PushPlan.blocked_reasons``) is recorded ``incomplete``,
@@ -889,7 +901,9 @@ def execute_push(
     # errors from planner contract drift) propagates so the failure mode
     # surfaces honestly instead of mislabeling as 'connection lost'.
     try:
-        from hallucinote_mcp.client import LiveConnectionError as _LiveConnectionError  # type: ignore[import-not-found]
+        from hallucinote_mcp.client import (
+            LiveConnectionError as _LiveConnectionError,  # type: ignore[import-not-found]
+        )
         _CONNECTION_EXCS: tuple[type[BaseException], ...] = (_LiveConnectionError, OSError)
     except ImportError:
         _CONNECTION_EXCS = (OSError,)
@@ -1046,8 +1060,8 @@ def execute_push(
         # Atomic write (temp sibling + os.replace): PSH-5T9D made this file a
         # mid-run READ contract (pollers + --resume), and it's now rewritten
         # N+1× per push — a bare write_text would expose a torn file to a
-        # concurrent reader between truncate and flush (.claude/rules/learnings/core.md: state
-        # writes must be atomic). os.replace is atomic on POSIX + Windows.
+        # concurrent reader between truncate and flush. os.replace is atomic on POSIX +
+        # Windows, so a reader sees either the previous payload or this one, whole.
         tmp = state_file.with_name(f".{state_file.name}.tmp-{os.getpid()}")
         tmp.write_text(json.dumps(state_payload, indent=2) + "\n")
         os.replace(tmp, state_file)
@@ -1525,6 +1539,64 @@ def execute_push(
             })
         return True
 
+    def _note_warning(msg: str) -> None:
+        """Say ``msg`` now (progress) and keep it for the report (the benign
+        warnings channel), once."""
+        _emit_progress(msg)
+        if msg not in warning_messages:
+            warning_messages.append(msg)
+
+    def _verify_call(
+        tool: str, action: str, params: dict[str, Any],
+    ) -> dict[str, Any]:
+        """``call_fn`` for :func:`verify_perform_arcs`: one wire call, its
+        result payload back. A refusal from Live raises
+        :class:`PerformVerifyRefused` (it costs one arc); a connection-class
+        exception propagates, which ends the verification."""
+        resp = send_fn(Request(tool=tool, action=action, params=params))
+        escalated_job = _escalated_job_id(resp)
+        if escalated_job is not None:
+            resp = _await_escalated(
+                job_id=escalated_job,
+                label=f"{tool}({action!r})",
+                send_fn=send_fn,
+                request_cls=Request,
+                progress_fn=_emit_progress,
+                warnings_sink=warning_messages.append,
+            )
+        if not bool(getattr(resp, "ok", False)):
+            raise PerformVerifyRefused(
+                getattr(resp, "error", None) or f"{tool}.{action} refused"
+            )
+        return getattr(resp, "result", None) or {}
+
+    def _verify_performed(
+        calls: list[Any], batch_results: list[dict[str, Any]],
+    ) -> list[str]:
+        """#478: run the read-back over every successful ``perform_batch``
+        result, annotating its arcs in place for the apply layer. Returns the
+        divergence messages, which the caller makes blocked reasons: the song
+        asked for a ride it did not get, so the phase must not read clean."""
+        planned = {
+            c.key: c.args.get("arcs") or []
+            for c in calls if c.args.get("action") == "perform_batch"
+        }
+        diverged: list[str] = []
+        for r in batch_results:
+            key = r.get("key", "")
+            if not r.get("ok") or key not in planned:
+                continue
+            report = verify_perform_arcs(
+                planned_arcs=planned[key],
+                batch_result=r.get("result") or {},
+                call_fn=_verify_call,
+                notice_fn=_note_warning,
+            )
+            diverged.extend(report.diverged)
+            for note in report.notes:
+                _note_warning(note)
+        return diverged
+
     def _drain_plan_warnings(plan_obj) -> None:
         """SYN-9F2L: a planner records an operator-actionable, non-fatal warning
         (e.g. a params_dialed write with no writable form) in ``plan.alerts``.
@@ -1609,9 +1681,9 @@ def execute_push(
         if phase_name != "devices":
             return True
         from hallucinote.sync.device_chain_verify import (
+            CHAIN_PROBE_FAILED,
             DeviceChainIntegrityError,
             assert_device_chains_materialized,
-            CHAIN_PROBE_FAILED,
         )
         try:
             report = assert_device_chains_materialized(
@@ -1819,12 +1891,35 @@ def execute_push(
                 f"[{phase.name}] realtime perform — plays the arrangement; "
                 "this can take several minutes…"
             )
+            if verify_perform:
+                # #478 R1: the read-back's transport cost is stated before the
+                # pass, not discovered after it.
+                planned_arcs = sum(
+                    len(c.args.get("arcs") or []) for c in calls_to_dispatch
+                    if c.args.get("action") == "perform_batch"
+                )
+                if planned_arcs:
+                    _note_warning(verify_cost_line(
+                        planned_arcs, DEFAULT_VERIFY_SAMPLES_PER_ARC,
+                    ))
         else:
             _emit_progress(f"[{phase.name}] running ({len(calls_to_dispatch)} call(s))…")
 
         results, connection_lost = _dispatch_calls(
             calls_to_dispatch, phase_name=phase.name,
         )
+
+        # #478: read the recorded arcs back BEFORE apply, which is what reads
+        # the verdicts this writes into each result arc. After a lost
+        # connection there is nothing to read from.
+        if (
+            verify_perform
+            and phase.name == "performed_automation"
+            and not connection_lost
+        ):
+            for reason in _verify_performed(calls_to_dispatch, results):
+                if reason not in blocked_reasons:
+                    blocked_reasons.append(reason)
 
         # For connection-lost the dispatch stopped before any subsequent ok
         # rows could accumulate, so applying what we have is safe.
